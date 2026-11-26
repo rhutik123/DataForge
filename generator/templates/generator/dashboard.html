@@ -1,0 +1,137 @@
+{% extends "generator/base.html" %}
+{% block title %}Dashboard — DataForge{% endblock %}
+
+{% block content %}
+<div class="space-y-8">
+  <!-- Hero / Action Header -->
+  <section class="card p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+    <div>
+      <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Synthetic Data Workspace</h1>
+      <p class="mt-2 text-sm text-slate-600 max-w-2xl">
+        Generate realistic, reproducible, multi-million-row datasets and relational databases across any domain for Excel, SQL, Python, Power BI, and Machine Learning.
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-3 shrink-0">
+      <a href="{% url 'generator:smart_generate' %}" class="btn-primary">Generate Dataset</a>
+      <a href="{% url 'generator:relational_project' %}" class="btn-secondary">Create Related Dataset Project</a>
+      <a href="{% url 'generator:custom_builder' %}" class="btn-secondary">Custom Dataset Builder</a>
+      <a href="{% url 'generator:extend_dataset' %}" class="btn-secondary">Extend Existing CSV</a>
+    </div>
+  </section>
+
+  <!-- Real Statistics -->
+  <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="card p-5">
+      <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">Total Generated Rows</div>
+      <div class="mt-2 text-2xl font-bold text-slate-900">{{ total_generated_rows|default:0 }}</div>
+    </div>
+    <div class="card p-5">
+      <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">Completed Jobs</div>
+      <div class="mt-2 text-2xl font-bold text-slate-900">{{ completed_count }}</div>
+    </div>
+    <div class="card p-5">
+      <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">Active / Queued</div>
+      <div class="mt-2 text-2xl font-bold text-indigo-600">{{ active_count }}</div>
+    </div>
+    <div class="card p-5">
+      <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">Domain Templates</div>
+      <div class="mt-2 text-2xl font-bold text-slate-900">{{ template_count }}</div>
+    </div>
+  </section>
+
+  <!-- Recent Jobs & Saved Configs -->
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <section class="card p-6 lg:col-span-2">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-semibold text-slate-900">Recent Generation Jobs</h2>
+        <a href="{% url 'generator:job_history' %}" class="text-sm font-medium text-indigo-600 hover:text-indigo-700">View all</a>
+      </div>
+      {% if recent_jobs %}
+        <div class="overflow-x-auto">
+          <table class="min-w-full text-left text-sm">
+            <thead>
+              <tr class="border-b border-slate-200 text-xs uppercase text-slate-500">
+                <th class="py-2.5 pr-4">Dataset</th>
+                <th class="py-2.5 pr-4">Rows</th>
+                <th class="py-2.5 pr-4">Format</th>
+                <th class="py-2.5 pr-4">Status</th>
+                <th class="py-2.5 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              {% for job in recent_jobs %}
+                <tr>
+                  <td class="py-3 pr-4 font-medium text-slate-900">{{ job.dataset_name }}</td>
+                  <td class="py-3 pr-4 text-slate-600">{% if job.status == 'completed' %}{{ job.processed_rows }}{% else %}{{ job.total_rows }}{% endif %}</td>
+                  <td class="py-3 pr-4 uppercase text-xs font-semibold text-slate-600">{{ job.output_format }}</td>
+                  <td class="py-3 pr-4">
+                    <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium
+                      {% if job.status == 'completed' %}bg-emerald-100 text-emerald-800
+                      {% elif job.status == 'running' %}bg-indigo-100 text-indigo-800
+                      {% elif job.status == 'queued' %}bg-amber-100 text-amber-800
+                      {% elif job.status == 'cancelled' %}bg-slate-200 text-slate-700
+                      {% else %}bg-red-100 text-red-800{% endif %}">
+                      {{ job.get_status_display }}
+                    </span>
+                  </td>
+                  <td class="py-3 text-right">
+                    <a href="{% url 'generator:job_detail' job.id %}" class="text-indigo-600 hover:text-indigo-800 font-medium">Open</a>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="text-sm text-slate-500 py-6 text-center">No generation jobs yet. Start with Smart Generate or Custom Builder.</p>
+      {% endif %}
+    </section>
+
+    <section class="card p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-semibold text-slate-900">Saved Configurations</h2>
+      </div>
+      {% if saved_configs %}
+        <ul class="divide-y divide-slate-100">
+          {% for cfg in saved_configs %}
+            <li class="py-3 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-sm font-medium text-slate-900 truncate">{{ cfg.name }}</p>
+                <p class="text-xs text-slate-500">{{ cfg.get_mode_display }} &middot; {{ cfg.output_format|upper }}</p>
+              </div>
+              <a href="{% url 'generator:load_saved_config' cfg.id %}" class="btn-secondary !px-2.5 !py-1 text-xs shrink-0">Load</a>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="text-sm text-slate-500 py-6 text-center">No saved schemas yet. Save any schema from the Custom or Relational builder.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <!-- Available Dataset Templates -->
+  <section class="space-y-4">
+    <h2 class="text-lg font-semibold text-slate-900">Available Dataset Templates</h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      {% for domain, items in templates_by_domain.items %}
+        {% for tpl in items %}
+          <div class="card p-5 flex flex-col justify-between gap-4">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold uppercase tracking-wide text-indigo-600">{{ domain }}</span>
+                <span class="text-xs text-slate-500">{{ tpl.column_count }} default cols</span>
+              </div>
+              <h3 class="mt-1.5 text-base font-semibold text-slate-900">{{ tpl.name }}</h3>
+              <p class="mt-1 text-xs text-slate-600">{{ tpl.description }}</p>
+            </div>
+            <div class="flex gap-2">
+              <a href="{% url 'generator:smart_generate' %}?template={{ tpl.key }}" class="btn-primary !py-1.5 !px-3 text-xs flex-1">Smart Generate</a>
+              <a href="{% url 'generator:custom_builder' %}?template={{ tpl.key }}" class="btn-secondary !py-1.5 !px-3 text-xs">Customize</a>
+            </div>
+          </div>
+        {% endfor %}
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

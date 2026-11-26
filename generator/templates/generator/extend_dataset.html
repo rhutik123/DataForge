@@ -1,0 +1,110 @@
+{% extends "generator/base.html" %}
+{% block title %}Extend Existing CSV — DataForge{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-bold text-slate-900">Extend an Existing Dataset (CSV)</h1>
+    <p class="mt-1 text-sm text-slate-600">
+      Upload an existing CSV (up to {{ max_upload_mb }} MB), inspect its columns and sample rows, confirm the ID column, and generate connected tables referencing those actual IDs.
+    </p>
+  </div>
+
+  <!-- Step 1: Upload CSV -->
+  <section class="card p-6">
+    <h2 class="text-base font-semibold text-slate-900 mb-3">1. Upload Existing CSV</h2>
+    <form method="post" enctype="multipart/form-data" class="flex flex-col sm:flex-row sm:items-end gap-4">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="upload" />
+      <div class="flex-1">
+        <label class="label-text" for="csv_file">CSV File</label>
+        <input type="file" name="csv_file" id="csv_file" accept=".csv" required class="input-field" />
+      </div>
+      <button type="submit" class="btn-secondary">Upload &amp; Inspect</button>
+    </form>
+  </section>
+
+  {% if upload_info %}
+    <!-- Step 2: Inspect Uploaded CSV -->
+    <section class="card p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-semibold text-slate-900">2. Uploaded File Preview: {{ upload_info.original_name }}</h2>
+          <p class="text-xs text-slate-500">{{ upload_info.row_count }} rows &middot; {{ upload_info.headers|length }} columns (preserved unmodified)</p>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-left text-xs">
+          <thead>
+            <tr class="border-b border-slate-200 text-slate-500 uppercase">
+              {% for h in upload_info.headers %}
+                <th class="py-2 pr-4">{{ h }}</th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            {% for row in upload_info.sample_rows %}
+              <tr>
+                {% for k, v in row.items %}
+                  <td class="py-2 pr-4 text-slate-700">{{ v }}</td>
+                {% endfor %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Step 3: Configure Related Table -->
+    <section class="card p-6">
+      <h2 class="text-base font-semibold text-slate-900 mb-4">3. Generate Related Table</h2>
+      <form method="post" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="generate" />
+
+        <div>
+          <label class="label-text" for="dataset_name">Project Name</label>
+          <input type="text" name="dataset_name" id="dataset_name" value="Extended {{ upload_info.table_name }}" required class="input-field" />
+        </div>
+
+        <div>
+          <label class="label-text" for="id_column">Confirm Parent ID Column</label>
+          <select name="id_column" id="id_column" class="input-field">
+            {% for h in upload_info.headers %}
+              <option value="{{ h }}">{{ h }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div>
+          <label class="label-text" for="child_table_name">New Related Table Name</label>
+          <input type="text" name="child_table_name" id="child_table_name" value="related_events" required class="input-field" />
+        </div>
+
+        <div>
+          <label class="label-text" for="fk_column_name">Foreign Key Column Name</label>
+          <input type="text" name="fk_column_name" id="fk_column_name" value="parent_id" required class="input-field" />
+        </div>
+
+        <div>
+          <label class="label-text" for="child_row_count">Related Rows to Generate</label>
+          <input type="number" name="child_row_count" id="child_row_count" min="1" value="500" required class="input-field" />
+        </div>
+
+        <div>
+          <label class="label-text" for="output_format">Package Format</label>
+          <select name="output_format" id="output_format" class="input-field">
+            {% for fmt in output_formats %}
+              <option value="{{ fmt }}">{{ fmt|upper }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="md:col-span-2 lg:col-span-3 flex justify-end pt-2">
+          <button type="submit" class="btn-primary">Generate Connected Package</button>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+</div>
+{% endblock %}

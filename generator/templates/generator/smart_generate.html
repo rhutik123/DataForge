@@ -1,0 +1,175 @@
+{% extends "generator/base.html" %}
+{% block title %}Smart Generation — DataForge{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-bold text-slate-900">Smart Dataset Generation</h1>
+    <p class="mt-1 text-sm text-slate-600">
+      Choose a domain template and specify your exact row and column counts. Preview and edit the suggested schema before generating.
+    </p>
+  </div>
+
+  <form method="post" class="card p-6 space-y-6" id="smart-form">
+    {% csrf_token %}
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div>
+        <label class="label-text" for="template_key">Domain Template</label>
+        <select name="template_key" id="template_key" class="input-field">
+          {% for domain, items in templates_by_domain.items %}
+            <optgroup label="{{ domain }}">
+              {% for tpl in items %}
+                <option value="{{ tpl.key }}" {% if form_values.template_key == tpl.key %}selected{% endif %}>{{ tpl.name }}</option>
+              {% endfor %}
+            </optgroup>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div>
+        <label class="label-text" for="dataset_name">Dataset Name</label>
+        <input type="text" name="dataset_name" id="dataset_name" value="{{ form_values.dataset_name }}" required class="input-field" />
+      </div>
+
+      <div>
+        <label class="label-text" for="output_format">Output Format</label>
+        <select name="output_format" id="output_format" class="input-field">
+          {% for fmt in output_formats %}
+            <option value="{{ fmt }}" {% if form_values.output_format == fmt %}selected{% endif %}>{{ fmt|upper }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div>
+        <label class="label-text" for="row_count">Number of Rows (max {{ max_rows }})</label>
+        <input type="number" name="row_count" id="row_count" min="1" max="{{ max_rows }}" value="{{ form_values.row_count }}" required class="input-field" />
+      </div>
+
+      <div>
+        <label class="label-text" for="column_count">Exact Number of Columns (1–50)</label>
+        <input type="number" name="column_count" id="column_count" min="1" max="50" value="{{ form_values.column_count }}" required class="input-field" />
+      </div>
+
+      <div>
+        <label class="label-text" for="locale">Locale</label>
+        <select name="locale" id="locale" class="input-field">
+          {% for code, label in locales %}
+            <option value="{{ code }}" {% if form_values.locale == code %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div>
+        <label class="label-text" for="start_date">Optional Start Date</label>
+        <input type="date" name="start_date" id="start_date" value="{{ form_values.start_date }}" class="input-field" />
+      </div>
+
+      <div>
+        <label class="label-text" for="end_date">Optional End Date</label>
+        <input type="date" name="end_date" id="end_date" value="{{ form_values.end_date }}" class="input-field" />
+      </div>
+
+      <div>
+        <label class="label-text" for="seed">Random Seed (optional)</label>
+        <input type="number" name="seed" id="seed" value="{{ form_values.seed }}" placeholder="Leave blank for random" class="input-field" />
+      </div>
+    </div>
+
+    <div class="flex flex-wrap gap-3 pt-2">
+      <button type="submit" name="action" value="preview" class="btn-secondary">Preview Suggested Schema</button>
+      <button type="submit" name="action" value="generate_direct" class="btn-primary">Generate Dataset Now</button>
+    </div>
+  </form>
+
+  {% if preview_schema %}
+    <section class="card p-6 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-semibold text-slate-900">Planned Schema ({{ preview_schema.tables.0.columns|length }} Columns, {{ preview_schema.tables.0.row_count }} Rows)</h2>
+          <p class="text-xs text-slate-500">You can rename columns or adjust data types below before starting generation.</p>
+        </div>
+      </div>
+
+      <form method="post" id="edited-schema-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="generate_edited" />
+        <input type="hidden" name="seed" value="{{ form_values.seed }}" />
+        <input type="hidden" name="schema_json" id="schema_json_input" value="{{ preview_schema_json }}" />
+
+        <div class="overflow-x-auto">
+          <table class="min-w-full text-left text-sm" id="smart-schema-table">
+            <thead>
+              <tr class="border-b border-slate-200 text-xs uppercase text-slate-500">
+                <th class="py-2 pr-3">#</th>
+                <th class="py-2 pr-3">Column Name</th>
+                <th class="py-2 pr-3">Data Type</th>
+                <th class="py-2 pr-3">Nullable</th>
+                <th class="py-2 pr-3">Unique</th>
+                <th class="py-2">Description</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              {% for col in preview_schema.tables.0.columns %}
+                <tr data-col-index="{{ forloop.counter0 }}">
+                  <td class="py-2 pr-3 text-slate-400">{{ forloop.counter }}</td>
+                  <td class="py-2 pr-3">
+                    <input type="text" value="{{ col.name }}" class="input-field !py-1 col-name-edit" />
+                  </td>
+                  <td class="py-2 pr-3">
+                    <select class="input-field !py-1 col-type-edit">
+                      {% for ctype in column_types %}
+                        {% if ctype != 'foreign_key' %}
+                          <option value="{{ ctype }}" {% if col.type == ctype %}selected{% endif %}>{{ ctype }}</option>
+                        {% endif %}
+                      {% endfor %}
+                    </select>
+                  </td>
+                  <td class="py-2 pr-3">
+                    <input type="checkbox" class="col-nullable-edit rounded border-slate-300" {% if col.nullable %}checked{% endif %} />
+                  </td>
+                  <td class="py-2 pr-3">
+                    <input type="checkbox" class="col-unique-edit rounded border-slate-300" {% if col.unique %}checked{% endif %} />
+                  </td>
+                  <td class="py-2 text-xs text-slate-500">{{ col.description }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="mt-5 flex justify-end">
+          <button type="submit" class="btn-primary">Confirm Schema &amp; Generate Dataset</button>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const editedForm = document.getElementById("edited-schema-form");
+  if (editedForm) {
+    editedForm.addEventListener("submit", () => {
+      const schemaInput = document.getElementById("schema_json_input");
+      const schema = JSON.parse(schemaInput.value);
+      const rows = document.querySelectorAll("#smart-schema-table tbody tr");
+      rows.forEach((tr, idx) => {
+        const col = schema.tables[0].columns[idx];
+        col.name = tr.querySelector(".col-name-edit").value.trim();
+        const newType = tr.querySelector(".col-type-edit").value;
+        if (newType !== col.type) {
+          col.type = newType;
+          if (newType === "categorical" && (!col.categories || !col.categories.length)) {
+            col.categories = ["Option A", "Option B", "Option C"];
+          }
+          delete col.rule;
+        }
+        col.nullable = tr.querySelector(".col-nullable-edit").checked;
+        col.unique = tr.querySelector(".col-unique-edit").checked;
+      });
+      schemaInput.value = JSON.stringify(schema);
+    });
+  }
+</script>
+{% endblock %}

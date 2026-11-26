@@ -1,0 +1,76 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}DataForge — Synthetic Data Generator{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/output.css' %}" />
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+  <header class="border-b border-slate-200 bg-white sticky top-0 z-30">
+    <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div class="flex h-16 items-center justify-between gap-4">
+        <a href="{% url 'generator:dashboard' %}" class="flex items-center gap-2.5 shrink-0">
+          <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white font-bold text-base shadow-sm">
+            DF
+          </div>
+          <div>
+            <span class="text-base font-bold tracking-tight text-slate-900">DataForge</span>
+            <span class="hidden sm:inline-block ml-2 text-xs text-slate-500 font-medium">Generate. Customize. Analyze.</span>
+          </div>
+        </a>
+
+        <nav class="hidden md:flex items-center gap-1 whitespace-nowrap">
+          <a href="{% url 'generator:dashboard' %}" class="px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'dashboard' %}bg-indigo-50 text-indigo-700{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">Dashboard</a>
+          <a href="{% url 'generator:smart_generate' %}" class="px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'smart_generate' %}bg-indigo-50 text-indigo-700{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">Smart Generate</a>
+          <a href="{% url 'generator:custom_builder' %}" class="px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'custom_builder' %}bg-indigo-50 text-indigo-700{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">Custom Builder</a>
+          <a href="{% url 'generator:relational_project' %}" class="px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'relational_project' %}bg-indigo-50 text-indigo-700{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">Relational</a>
+          <a href="{% url 'generator:extend_dataset' %}" class="px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'extend_dataset' %}bg-indigo-50 text-indigo-700{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">Extend CSV</a>
+          <a href="{% url 'generator:job_history' %}" class="px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'job_history' or request.resolver_match.url_name == 'job_detail' %}bg-indigo-50 text-indigo-700{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">History</a>
+        </nav>
+
+        <button id="mobile-menu-btn" type="button" class="md:hidden rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-100" aria-label="Toggle navigation">
+          <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+      </div>
+
+      <nav id="mobile-menu" class="hidden md:hidden pb-3 pt-1 border-t border-slate-100 space-y-1" aria-label="Mobile navigation">
+        <a href="{% url 'generator:dashboard' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100">Dashboard</a>
+        <a href="{% url 'generator:smart_generate' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100">Smart Generate</a>
+        <a href="{% url 'generator:custom_builder' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100">Custom Builder</a>
+        <a href="{% url 'generator:relational_project' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100">Relational</a>
+        <a href="{% url 'generator:extend_dataset' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100">Extend CSV</a>
+        <a href="{% url 'generator:job_history' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100">History</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
+    {% if messages %}
+      <div class="mb-6 space-y-2">
+        {% for message in messages %}
+          <div class="rounded-lg border px-4 py-3 text-sm font-medium {% if message.tags == 'error' %}border-red-200 bg-red-50 text-red-800{% elif message.tags == 'success' %}border-emerald-200 bg-emerald-50 text-emerald-800{% else %}border-indigo-200 bg-indigo-50 text-indigo-800{% endif %}">
+            {{ message }}
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500">
+    DataForge v1.0 &middot; Synthetic Data Generator for Analytics, SQL, ML &amp; Engineering
+  </footer>
+
+  <script>
+    const menuBtn = document.getElementById("mobile-menu-btn");
+    const mobileMenu = document.getElementById("mobile-menu");
+    if (menuBtn && mobileMenu) {
+      menuBtn.addEventListener("click", () => mobileMenu.classList.toggle("hidden"));
+    }
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

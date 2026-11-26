@@ -1,0 +1,209 @@
+{% extends "generator/base.html" %}
+{% block title %}{{ job.dataset_name }} — Job Detail — DataForge{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- Header & Controls -->
+  <section class="card p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+    <div>
+      <div class="flex items-center gap-3">
+        <h1 class="text-2xl font-bold text-slate-900">{{ job.dataset_name }}</h1>
+        <span id="job-status-badge" class="inline-flex items-center rounded-full px-3 py-0.5 text-xs font-semibold
+          {% if job.status == 'completed' %}bg-emerald-100 text-emerald-800
+          {% elif job.status == 'running' %}bg-indigo-100 text-indigo-800
+          {% elif job.status == 'queued' %}bg-amber-100 text-amber-800
+          {% elif job.status == 'cancelled' %}bg-slate-200 text-slate-700
+          {% else %}bg-red-100 text-red-800{% endif %}">
+          {{ job.get_status_display }}
+        </span>
+      </div>
+      <p class="mt-1 text-xs text-slate-500">
+        Job ID: <code class="text-slate-700">{{ job.id }}</code> &middot;
+        Seed: <code class="text-slate-700">{{ job.seed }}</code> &middot;
+        Format: <span class="uppercase font-semibold">{{ job.output_format }}</span> &middot;
+        Tables: {{ job.table_count }} &middot; Columns: {{ job.column_count }}
+      </p>
+    </div>
+
+    <div class="flex flex-wrap gap-2">
+      {% if job.status == 'completed' %}
+        <a href="{% url 'generator:job_download' job.id %}" class="btn-primary">Download Dataset ({{ job.formatted_size }})</a>
+        {% if job.data_dictionary_path %}
+          <a href="{% url 'generator:job_dictionary_download' job.id %}" class="btn-secondary">Data Dictionary</a>
+        {% endif %}
+      {% endif %}
+
+      {% if job.status == 'queued' or job.status == 'running' %}
+        <form method="post" action="{% url 'generator:job_cancel' job.id %}">
+          {% csrf_token %}
+          <button type="submit" class="btn-danger">Cancel Job</button>
+        </form>
+      {% endif %}
+
+      <form method="post" action="{% url 'generator:job_recreate' job.id %}">
+        {% csrf_token %}
+        <input type="hidden" name="seed_mode" value="same" />
+        <button type="submit" class="btn-secondary" title="Re-run with the exact same seed for reproducibility">Recreate (Same Seed)</button>
+      </form>
+      <form method="post" action="{% url 'generator:job_recreate' job.id %}">
+        {% csrf_token %}
+        <input type="hidden" name="seed_mode" value="new" />
+        <button type="submit" class="btn-secondary" title="Generate a fresh dataset with a new random seed">New Seed</button>
+      </form>
+
+      <form method="post" action="{% url 'generator:job_delete' job.id %}" onsubmit="return confirm('Delete this job and its output file?');">
+        {% csrf_token %}
+        <button type="submit" class="btn-danger">Delete</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Progress Bar -->
+  <section class="card p-6 space-y-3" id="progress-section">
+    <div class="flex items-center justify-between text-sm">
+      <span class="font-medium text-slate-700">Generation Progress</span>
+      <span id="progress-text" class="font-semibold text-slate-900">
+        {{ job.processed_rows }} / {{ job.total_rows }} rows ({{ job.progress_percentage }}%)
+      </span>
+    </div>
+    <div class="h-3 w-full rounded-full bg-slate-200 overflow-hidden">
+      <div id="progress-bar" class="h-full bg-indigo-600 transition-all duration-300" style="width: {{ job.progress_percentage }}%"></div>
+    </div>
+    {% if job.status == 'queued' %}
+      <p class="text-xs text-amber-700">
+        Job is queued. Make sure the background worker is running: <code>python manage.py run_generation_worker</code>
+      </p>
+    {% endif %}
+    {% if job.error_message %}
+      <div class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+        {{ job.error_message }}
+      </div>
+    {% endif %}
+  </section>
+
+  {% if export_notes %}
+    <section class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 space-y-1">
+      <p class="font-semibold">Export Notes</p>
+      {% for note in export_notes %}
+        <p>{{ note }}</p>
+      {% endfor %}
+    </section>
+  {% endif %}
+
+  <!-- Planned Schema & Relationships -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <section class="card p-6 space-y-3">
+      <h2 class="text-base font-semibold text-slate-900">Schema Summary</h2>
+      {% for t in tables %}
+        <div class="border-t border-slate-100 pt-3 first:border-t-0 first:pt-0">
+          <div class="flex justify-between text-sm font-semibold text-slate-800">
+            <span>{{ t.name }}</span>
+            <span class="text-slate-500">{{ t.row_count }} target rows</span>
+          </div>
+          <div class="mt-1.5 flex flex-wrap gap-1.5">
+            {% for col in t.columns %}
+              <span class="inline-flex items-center rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+                {{ col.name }} <span class="ml-1 text-slate-400">({{ col.type }})</span>
+              </span>
+            {% endfor %}
+          </div>
+        </div>
+      {% endfor %}
+    </section>
+
+    <section class="card p-6 space-y-4">
+      <div>
+        <h2 class="text-base font-semibold text-slate-900">Relationships</h2>
+        {% if relationships %}
+          <ul class="mt-2 space-y-1 text-xs text-slate-700">
+            {% for rel in relationships %}
+              <li><code>{{ rel }}</code></li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="mt-1 text-xs text-slate-500">Single-table dataset (no foreign keys).</p>
+        {% endif %}
+      </div>
+
+      {% if quality_items %}
+        <div class="border-t border-slate-100 pt-3">
+          <h2 class="text-base font-semibold text-slate-900">Data Quality Modifications</h2>
+          <dl class="mt-2 grid grid-cols-2 gap-2 text-xs">
+            {% for label, count in quality_items %}
+              <div class="flex justify-between bg-slate-50 px-2.5 py-1.5 rounded">
+                <dt class="text-slate-600">{{ label }}</dt>
+                <dd class="font-semibold text-slate-900">{{ count }}</dd>
+              </div>
+            {% endfor %}
+          </dl>
+        </div>
+      {% endif %}
+    </section>
+  </div>
+
+  <!-- Data Preview (First 100 rows max) -->
+  {% if preview_tables %}
+    <section class="card p-6 space-y-6">
+      <div>
+        <h2 class="text-lg font-semibold text-slate-900">Generated Data Preview</h2>
+        <p class="text-xs text-slate-500">Showing up to the first 100 rows per table without loading the full file into browser memory.</p>
+      </div>
+
+      {% for tname, pdata in preview_tables.items %}
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-slate-800">{{ tname }}</h3>
+            <span class="text-xs text-slate-500">Actual generated rows: {{ pdata.actual_row_count }}</span>
+          </div>
+          <div class="overflow-x-auto max-h-96 border border-slate-200 rounded-lg">
+            <table class="min-w-full text-left text-xs">
+              <thead class="bg-slate-100 sticky top-0">
+                <tr>
+                  {% for cname in pdata.columns %}
+                    <th class="px-3 py-2 font-semibold text-slate-700 whitespace-nowrap">{{ cname }}</th>
+                  {% endfor %}
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 bg-white">
+                {% for row in pdata.rows %}
+                  <tr>
+                    {% for cname in pdata.columns %}
+                      <td class="px-3 py-1.5 text-slate-700 whitespace-nowrap">
+                        {% for k, v in row.items %}{% if k == cname %}{{ v|default_if_none:"" }}{% endif %}{% endfor %}
+                      </td>
+                    {% endfor %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      {% endfor %}
+    </section>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if not job.is_terminal %}
+<script>
+  const statusUrl = "{% url 'generator:job_status_api' job.id %}";
+  const pollTimer = setInterval(async () => {
+    try {
+      const res = await fetch(statusUrl);
+      if (!res.ok) return;
+      const data = await res.json();
+      document.getElementById("progress-bar").style.width = `${data.progress_percentage}%`;
+      document.getElementById("progress-text").textContent =
+        `${data.processed_rows} / ${data.total_rows} rows (${data.progress_percentage}%)`;
+      if (data.is_terminal) {
+        clearInterval(pollTimer);
+        window.location.reload();
+      }
+    } catch (err) {
+      console.error("Polling error", err);
+    }
+  }, 1500);
+</script>
+{% endif %}
+{% endblock %}

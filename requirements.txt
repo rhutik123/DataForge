@@ -1,0 +1,5 @@
+Django>=5.1,<7.0
+Faker>=30.0
+openpyxl>=3.1
+python-dotenv>=1.0
+pytailwindcss>=0.2.0

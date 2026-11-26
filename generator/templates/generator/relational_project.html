@@ -1,0 +1,277 @@
+{% extends "generator/base.html" %}
+{% block title %}Relational Dataset Project — DataForge{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-900">Relational Dataset Project</h1>
+      <p class="mt-1 text-sm text-slate-600">
+        Generate multiple connected tables with Primary Keys and Foreign Keys (1-to-1, 1-to-Many, Many-to-Many) and export as SQLite, Excel, ZIP CSV, or JSON.
+      </p>
+    </div>
+    <div class="flex items-center gap-2">
+      <select id="preset-select" class="input-field !w-60">
+        {% for key, p in presets.items %}
+          <option value="{{ key }}" {% if selected_preset == key %}selected{% endif %}>{{ p.name }}</option>
+        {% endfor %}
+      </select>
+      <button type="button" id="load-preset-btn" class="btn-secondary shrink-0">Load Preset</button>
+    </div>
+  </div>
+
+  <form method="post" id="relational-form" class="space-y-6">
+    {% csrf_token %}
+    <input type="hidden" name="payload_json" id="rel_payload_json" />
+
+    <section class="card p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div class="lg:col-span-2">
+        <label class="label-text" for="rel_name">Project Name</label>
+        <input type="text" id="rel_name" class="input-field" required />
+      </div>
+      <div>
+        <label class="label-text" for="rel_format">Export Format</label>
+        <select id="rel_format" class="input-field">
+          {% for fmt in output_formats %}
+            <option value="{{ fmt }}">{{ fmt|upper }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="label-text" for="rel_locale">Locale</label>
+        <select id="rel_locale" class="input-field">
+          {% for code, label in locales %}
+            <option value="{{ code }}">{{ code }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="label-text" for="rel_seed">Random Seed (optional)</label>
+        <input type="number" id="rel_seed" placeholder="Random" class="input-field" />
+      </div>
+    </section>
+
+    <!-- Relationship Summary -->
+    <section class="card p-5 bg-indigo-50/40 border-indigo-100">
+      <h2 class="text-sm font-semibold text-indigo-900">Relationship Summary</h2>
+      <p class="text-xs text-indigo-700 mt-0.5" title="A foreign key connects one table to another, e.g. orders.customer_id references customers.customer_id.">
+        Foreign keys automatically reference existing primary keys in parent tables.
+      </p>
+      <ul id="rel-summary-list" class="mt-2 space-y-1 text-xs text-slate-700"></ul>
+    </section>
+
+    <!-- Tables List -->
+    <div class="flex items-center justify-between">
+      <h2 class="text-lg font-semibold text-slate-900">Tables</h2>
+      <button type="button" id="add-table-btn" class="btn-secondary">+ Add Table</button>
+    </div>
+    <div id="tables-container" class="space-y-4"></div>
+
+    <!-- Quality Options -->
+    <section class="card p-5 flex flex-wrap items-center gap-6">
+      <div>
+        <label class="label-text" for="rel_missing">Missing Values %</label>
+        <input type="number" id="rel_missing" min="0" max="50" step="0.5" value="0" class="input-field !w-32" />
+      </div>
+      <div>
+        <label class="label-text" for="rel_broken_fk" title="Optional: intentionally generate invalid foreign keys for data-cleaning practice">Broken FK % (Optional)</label>
+        <input type="number" id="rel_broken_fk" min="0" max="50" step="0.5" value="0" class="input-field !w-36" />
+      </div>
+    </section>
+
+    <div class="flex justify-end gap-3">
+      <button type="submit" name="action" value="save_config" class="btn-secondary">Save Project</button>
+      <button type="submit" name="action" value="generate" class="btn-primary">Generate Relational Project</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const COLUMN_TYPES = {{ column_types|safe }};
+  let relState = {{ initial_config_json|safe }};
+
+  const relName = document.getElementById("rel_name");
+  const relFormat = document.getElementById("rel_format");
+  const relLocale = document.getElementById("rel_locale");
+  const relSeed = document.getElementById("rel_seed");
+  const tablesContainer = document.getElementById("tables-container");
+  const summaryList = document.getElementById("rel-summary-list");
+
+  function syncHeader() {
+    relName.value = relState.dataset_name || "Relational Project";
+    relFormat.value = relState.output_format || "sqlite";
+    relLocale.value = relState.locale || "en_US";
+    relSeed.value = relState.seed || "";
+  }
+
+  function renderSummary() {
+    const links = [];
+    relState.tables.forEach(t => {
+      t.columns.forEach(c => {
+        if (c.type === "foreign_key" && c.ref_table && c.ref_column) {
+          links.push(`<li><code class="font-semibold">${t.name}.${c.name}</code> &rarr; <code class="font-semibold">${c.ref_table}.${c.ref_column}</code></li>`);
+        }
+      });
+    });
+    summaryList.innerHTML = links.length ? links.join("") : "<li>No foreign key relationships defined yet.</li>";
+  }
+
+  function renderTables() {
+    const tableNames = relState.tables.map(t => t.name);
+    tablesContainer.innerHTML = relState.tables.map((tbl, tIdx) => `
+      <div class="card p-5 space-y-4">
+        <div class="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 pb-3">
+          <div class="flex flex-wrap gap-3">
+            <div>
+              <label class="label-text">Table Name</label>
+              <input type="text" value="${tbl.name}" data-tidx="${tIdx}" class="input-field !py-1.5 tbl-name-input" />
+            </div>
+            <div>
+              <label class="label-text">Row Count</label>
+              <input type="number" min="1" max="{{ max_rows }}" value="${tbl.row_count}" data-tidx="${tIdx}" class="input-field !py-1.5 !w-36 tbl-rows-input" />
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" onclick="addRelCol(${tIdx})" class="btn-secondary !py-1.5 text-xs">+ Add Column</button>
+            ${relState.tables.length > 1 ? `<button type="button" onclick="removeTable(${tIdx})" class="btn-danger !py-1.5 text-xs">Remove Table</button>` : ""}
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          ${tbl.columns.map((col, cIdx) => `
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-center bg-slate-50 rounded-lg p-2.5 border border-slate-200">
+              <div class="md:col-span-3">
+                <input type="text" value="${col.name}" data-tidx="${tIdx}" data-cidx="${cIdx}" data-field="name" class="input-field !py-1 rel-col-input" placeholder="Column name" />
+              </div>
+              <div class="md:col-span-2">
+                <select data-tidx="${tIdx}" data-cidx="${cIdx}" class="input-field !py-1 rel-col-type">
+                  ${COLUMN_TYPES.map(ct => `<option value="${ct}" ${col.type === ct ? "selected" : ""}>${ct}</option>`).join("")}
+                </select>
+              </div>
+              <div class="md:col-span-4 text-xs">
+                ${col.type === "foreign_key" ? `
+                  <div class="flex gap-1.5">
+                    <select data-tidx="${tIdx}" data-cidx="${cIdx}" data-field="ref_table" class="input-field !py-1 rel-col-input">
+                      <option value="">Ref Table...</option>
+                      ${tableNames.filter(n => n !== tbl.name).map(n => `<option value="${n}" ${col.ref_table === n ? "selected" : ""}>${n}</option>`).join("")}
+                    </select>
+                    <input type="text" value="${col.ref_column || ''}" data-tidx="${tIdx}" data-cidx="${cIdx}" data-field="ref_column" placeholder="Ref Col" class="input-field !py-1 rel-col-input" />
+                  </div>
+                ` : col.type === "categorical" ? `
+                  <input type="text" value="${Array.isArray(col.categories) ? col.categories.join(', ') : (col.categories || 'A, B, C')}" data-tidx="${tIdx}" data-cidx="${cIdx}" data-field="categories" class="input-field !py-1 rel-col-input" placeholder="Comma-separated values" />
+                ` : col.type === "unique_id" ? `
+                  <input type="text" value="${col.prefix || 'ID-'}" data-tidx="${tIdx}" data-cidx="${cIdx}" data-field="prefix" class="input-field !py-1 rel-col-input" placeholder="Prefix" />
+                ` : `<span class="text-slate-400">${col.description || ''}</span>`}
+              </div>
+              <div class="md:col-span-2 flex items-center gap-2 text-xs">
+                <label class="inline-flex items-center gap-1"><input type="checkbox" data-tidx="${tIdx}" data-cidx="${cIdx}" data-field="is_primary_key" class="rel-col-check" ${col.is_primary_key ? "checked" : ""} /> PK</label>
+                <label class="inline-flex items-center gap-1"><input type="checkbox" data-tidx="${tIdx}" data-cidx="${cIdx}" data-field="unique" class="rel-col-check" ${col.unique ? "checked" : ""} /> Unq</label>
+              </div>
+              <div class="md:col-span-1 text-right">
+                <button type="button" onclick="removeRelCol(${tIdx}, ${cIdx})" class="text-red-600 hover:text-red-800 text-xs font-semibold">Del</button>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `).join("");
+
+    document.querySelectorAll(".tbl-name-input").forEach(el => {
+      el.addEventListener("input", e => {
+        relState.tables[Number(e.target.dataset.tidx)].name = e.target.value.trim();
+        renderSummary();
+      });
+    });
+    document.querySelectorAll(".tbl-rows-input").forEach(el => {
+      el.addEventListener("input", e => {
+        relState.tables[Number(e.target.dataset.tidx)].row_count = Number(e.target.value);
+      });
+    });
+    document.querySelectorAll(".rel-col-input").forEach(el => {
+      el.addEventListener("input", e => {
+        const t = Number(e.target.dataset.tidx);
+        const c = Number(e.target.dataset.cidx);
+        relState.tables[t].columns[c][e.target.dataset.field] = e.target.value;
+        if (e.target.dataset.field === "ref_table" || e.target.dataset.field === "ref_column" || e.target.dataset.field === "name") {
+          renderSummary();
+        }
+      });
+    });
+    document.querySelectorAll(".rel-col-check").forEach(el => {
+      el.addEventListener("change", e => {
+        const t = Number(e.target.dataset.tidx);
+        const c = Number(e.target.dataset.cidx);
+        relState.tables[t].columns[c][e.target.dataset.field] = e.target.checked;
+      });
+    });
+    document.querySelectorAll(".rel-col-type").forEach(el => {
+      el.addEventListener("change", e => {
+        const t = Number(e.target.dataset.tidx);
+        const c = Number(e.target.dataset.cidx);
+        const col = relState.tables[t].columns[c];
+        col.type = e.target.value;
+        if (col.type === "categorical" && !col.categories) col.categories = ["Option A", "Option B"];
+        renderTables();
+        renderSummary();
+      });
+    });
+    renderSummary();
+  }
+
+  window.addRelCol = (tIdx) => {
+    const cols = relState.tables[tIdx].columns;
+    cols.push({ name: `col_${cols.length + 1}`, type: "text", nullable: false, unique: false, is_primary_key: false, distribution: "uniform" });
+    renderTables();
+  };
+  window.removeRelCol = (tIdx, cIdx) => {
+    if (relState.tables[tIdx].columns.length <= 1) return;
+    relState.tables[tIdx].columns.splice(cIdx, 1);
+    renderTables();
+  };
+  window.removeTable = (tIdx) => {
+    relState.tables.splice(tIdx, 1);
+    renderTables();
+  };
+
+  document.getElementById("add-table-btn").addEventListener("click", () => {
+    const n = relState.tables.length + 1;
+    relState.tables.push({
+      name: `table_${n}`,
+      row_count: 200,
+      columns: [
+        { name: `table_${n}_id`, type: "unique_id", prefix: `T${n}-`, is_primary_key: true, unique: true, nullable: false, distribution: "uniform" },
+        { name: "label", type: "text", nullable: false, unique: false, distribution: "uniform" },
+      ],
+    });
+    renderTables();
+  });
+
+  document.getElementById("load-preset-btn").addEventListener("click", async () => {
+    const key = document.getElementById("preset-select").value;
+    const res = await fetch(`/api/presets/${key}/`);
+    if (!res.ok) return;
+    const preset = await res.json();
+    relState.dataset_name = preset.name;
+    relState.tables = preset.tables;
+    syncHeader();
+    renderTables();
+  });
+
+  document.getElementById("relational-form").addEventListener("submit", () => {
+    relState.dataset_name = relName.value.trim();
+    relState.output_format = relFormat.value;
+    relState.locale = relLocale.value;
+    relState.seed = relSeed.value.trim() || null;
+    relState.quality = {
+      missing_pct: Number(document.getElementById("rel_missing").value || 0),
+      broken_fk_pct: Number(document.getElementById("rel_broken_fk").value || 0),
+    };
+    document.getElementById("rel_payload_json").value = JSON.stringify(relState);
+  });
+
+  syncHeader();
+  renderTables();
+</script>
+{% endblock %}
