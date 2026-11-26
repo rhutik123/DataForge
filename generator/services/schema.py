@@ -5,6 +5,8 @@ rule-based Smart Generation schema builder.
 
 from typing import Any
 
+from generator.domains.ecommerce import ECOMMERCE_RELATIONAL_PRESET, ECOMMERCE_SCENARIOS
+from generator.domains.ott import OTT_RELATIONAL_PRESET, OTT_SCENARIOS, OTT_TEMPLATES
 from .validation import SchemaValidationError, validate_identifier
 
 
@@ -253,6 +255,7 @@ TEMPLATE_REGISTRY: dict[str, dict[str, Any]] = {
             _col("feedback_summary", "text", "Short feedback note", text_kind="sentence"),
         ],
     },
+    **OTT_TEMPLATES,
 }
 
 
@@ -271,58 +274,8 @@ EXTRA_DOMAIN_COLUMNS: list[dict[str, Any]] = [
 
 
 RELATIONAL_PRESETS: dict[str, dict[str, Any]] = {
-    "ecommerce_db": {
-        "name": "E-Commerce Relational Database",
-        "description": "Customers, Products, Orders (1-to-Many), and Order Items (Many-to-Many junction).",
-        "tables": [
-            {
-                "name": "customers",
-                "row_count": 200,
-                "columns": [
-                    _col("customer_id", "unique_id", "Customer PK", prefix="CUST-", is_primary_key=True),
-                    _col("full_name", "text", "Customer name", text_kind="name"),
-                    _col("email", "email", "Customer email", unique=True),
-                    _col("phone", "phone", "Customer phone"),
-                    _col("city", "text", "City", text_kind="city"),
-                    _col("loyalty_tier", "categorical", "Membership tier", categories=["Bronze", "Silver", "Gold", "Platinum"], weights=[45, 30, 18, 7]),
-                    _col("signup_date", "date", "Account registration date", start_date="2022-01-01", end_date="2026-10-31"),
-                ],
-            },
-            {
-                "name": "products",
-                "row_count": 80,
-                "columns": [
-                    _col("product_id", "unique_id", "Product PK", prefix="PROD-", is_primary_key=True),
-                    _col("product_name", "text", "Product title", text_kind="product"),
-                    _col("category", "categorical", "Product category", categories=["Electronics", "Apparel", "Home", "Books", "Fitness"]),
-                    _col("unit_price", "decimal", "Catalog price", min_value=9.99, max_value=999.99, decimal_places=2, distribution="skewed"),
-                    _col("in_stock", "boolean", "Currently in stock"),
-                ],
-            },
-            {
-                "name": "orders",
-                "row_count": 500,
-                "columns": [
-                    _col("order_id", "unique_id", "Order PK", prefix="ORD-", is_primary_key=True),
-                    _col("customer_id", "foreign_key", "References customers.customer_id", ref_table="customers", ref_column="customer_id"),
-                    _col("order_date", "date", "Order placement date", start_date="2024-01-01", end_date="2026-11-26"),
-                    _col("status", "categorical", "Order status", categories=["Delivered", "Shipped", "Processing", "Cancelled"], weights=[70, 15, 10, 5]),
-                    _col("total_amount", "decimal", "Order total", min_value=15.0, max_value=3500.0, decimal_places=2, distribution="skewed"),
-                ],
-            },
-            {
-                "name": "order_items",
-                "row_count": 1200,
-                "columns": [
-                    _col("item_id", "unique_id", "Order item PK", prefix="ITM-", is_primary_key=True),
-                    _col("order_id", "foreign_key", "References orders.order_id", ref_table="orders", ref_column="order_id"),
-                    _col("product_id", "foreign_key", "References products.product_id", ref_table="products", ref_column="product_id"),
-                    _col("quantity", "integer", "Units ordered", min_value=1, max_value=8, distribution="skewed"),
-                    _col("line_price", "decimal", "Line item price", min_value=9.99, max_value=2500.0, decimal_places=2),
-                ],
-            },
-        ],
-    },
+    "ecommerce_db": ECOMMERCE_RELATIONAL_PRESET,
+    "ott_db": OTT_RELATIONAL_PRESET,
     "education_db": {
         "name": "University & Education Database",
         "description": "Courses, Students, and Enrollments (Many-to-Many junction with grades).",

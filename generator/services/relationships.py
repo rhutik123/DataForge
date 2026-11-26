@@ -157,6 +157,59 @@ class ForeignKeyProvider:
         ).fetchone()
         return row[0] if row else None
 
+    def register_entity_metadata_schema(self, table_name: str, pk_column: str) -> None:
+        """Create a disk-backed JSON metadata table for parent entities (O(1) RAM)."""
+        conn = self._ensure_db()
+        meta_tbl = f"meta_{table_name}"
+        conn.execute(
+            f'CREATE TABLE IF NOT EXISTS "{meta_tbl}" (pk TEXT PRIMARY KEY, payload TEXT NOT NULL);'
+        )
+        self._sources[(table_name, "__meta__")] = {
+            "mode": "meta",
+            "meta_table": meta_tbl,
+            "pk_column": pk_column,
+        }
+
+    def append_entity_metadata(self, table_name: str, items: list[tuple[str, str]]) -> None:
+        src = self._sources.get((table_name, "__meta__"))
+        if not src or not items:
+            return
+        conn = self._ensure_db()
+        with conn:
+            conn.executemany(
+                f'INSERT OR REPLACE INTO "{src["meta_table"]}" (pk, payload) VALUES (?, ?);',
+                items,
+            )
+
+    def get_entity_metadata_batch(
+        self,
+        table_name: str,
+        pk_values: Iterable[Any],
+    ) -> dict[str, dict[str, Any]]:
+        import json as _json
+
+        src = self._sources.get((table_name, "__meta__"))
+        if not src or self._conn is None:
+            return {}
+        unique_pks = list({str(v) for v in pk_values if v is not None})
+        if not unique_pks:
+            return {}
+        result: dict[str, dict[str, Any]] = {}
+        chunk_size = 500
+        for i in range(0, len(unique_pks), chunk_size):
+            chunk = unique_pks[i : i + chunk_size]
+            placeholders = ",".join("?" for _ in chunk)
+            rows = self._conn.execute(
+                f'SELECT pk, payload FROM "{src["meta_table"]}" WHERE pk IN ({placeholders});',
+                chunk,
+            ).fetchall()
+            for pk_val, payload_str in rows:
+                try:
+                    result[str(pk_val)] = _json.loads(payload_str)
+                except Exception:
+                    pass
+        return result
+
     def close(self) -> None:
         if self._conn is not None:
             try:

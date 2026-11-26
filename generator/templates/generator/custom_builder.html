@@ -113,6 +113,10 @@
           <label class="label-text" for="q_email" title="Corrupts email format by removing @">Invalid Email %</label>
           <input type="number" id="q_email" min="0" max="50" step="0.5" value="0" class="input-field" />
         </div>
+        <div>
+          <label class="label-text" for="q_temporal" title="Intentionally breaks date ordering rules (0% by default)">Temporal Errors %</label>
+          <input type="number" id="q_temporal" min="0" max="50" step="0.5" value="0" class="input-field" />
+        </div>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
@@ -183,6 +187,7 @@
     document.getElementById("q_case").value = q.inconsistent_case_pct || 0;
     document.getElementById("q_whitespace").value = q.whitespace_pct || 0;
     document.getElementById("q_email").value = q.invalid_email_pct || 0;
+    document.getElementById("q_temporal").value = q.temporal_error_pct || 0;
     document.getElementById("q_targets").value = (q.target_columns || []).join(", ");
     document.getElementById("q_corrupt_keys").checked = Boolean(q.allow_corrupt_keys);
     document.getElementById("q_sqlite_skip").checked = Boolean(q.sqlite_skip_constraints);
@@ -346,6 +351,7 @@
       inconsistent_case_pct: Number(document.getElementById("q_case").value || 0),
       whitespace_pct: Number(document.getElementById("q_whitespace").value || 0),
       invalid_email_pct: Number(document.getElementById("q_email").value || 0),
+      temporal_error_pct: Number(document.getElementById("q_temporal").value || 0),
       target_columns: document.getElementById("q_targets").value.split(",").map(s => s.trim()).filter(Boolean),
       allow_corrupt_keys: document.getElementById("q_corrupt_keys").checked,
       sqlite_skip_constraints: document.getElementById("q_sqlite_skip").checked,

@@ -19,6 +19,7 @@ from .exports import get_exporter, write_data_dictionary
 from .generation import generate_table_batches
 from .quality import QualityTracker
 from .relationships import ForeignKeyProvider
+from .temporal import TemporalValidator
 from .validation import check_disk_space
 from .worker_health import is_shutdown_requested, write_heartbeat
 
@@ -179,6 +180,7 @@ def execute_generation_job(job: GenerationJob) -> None:
     fk_provider = ForeignKeyProvider(work_dir=output_dir)
     fk_targets = _collect_fk_targets(tables)
     tracker = QualityTracker(quality_cfg)
+    temporal_validator = TemporalValidator(tables)
 
     max_cols = max((len(t["columns"]) for t in tables), default=1)
     batch_size = _compute_batch_size(max_cols)
@@ -221,6 +223,7 @@ def execute_generation_job(job: GenerationJob) -> None:
                     tracker=tracker,
                     collect_fk_columns=fk_targets.get(tname, set()),
                     sqlite_strict=sqlite_strict,
+                    temporal_validator=temporal_validator,
                 )
 
             for batch in batch_iter:
@@ -270,7 +273,9 @@ def execute_generation_job(job: GenerationJob) -> None:
             "tables": preview_tables,
             "export_notes": exporter.notes,
         }
-        job.quality_summary = tracker.to_summary()
+        summary = tracker.to_summary()
+        summary["temporal_validation"] = temporal_validator.to_report()
+        job.quality_summary = summary
         job.completed_at = timezone.now()
         job.save()
 

@@ -20,6 +20,7 @@ class QualityTracker:
             "unexpected_whitespace": 0,
             "invalid_emails": 0,
             "broken_foreign_keys": 0,
+            "temporal_violations": 0,
         }
 
     def to_summary(self) -> dict[str, Any]:
@@ -33,6 +34,7 @@ class QualityTracker:
                 "whitespace_pct": self.cfg.get("whitespace_pct", 0.0),
                 "invalid_email_pct": self.cfg.get("invalid_email_pct", 0.0),
                 "broken_fk_pct": self.cfg.get("broken_fk_pct", 0.0),
+                "temporal_error_pct": self.cfg.get("temporal_error_pct", 0.0),
                 "allow_corrupt_keys": self.cfg.get("allow_corrupt_keys", False),
                 "sqlite_skip_constraints": self.cfg.get("sqlite_skip_constraints", False),
             },
@@ -62,8 +64,9 @@ def apply_quality_to_batch(
     case_pct = float(quality_cfg.get("inconsistent_case_pct", 0.0) or 0.0)
     whitespace_pct = float(quality_cfg.get("whitespace_pct", 0.0) or 0.0)
     email_pct = float(quality_cfg.get("invalid_email_pct", 0.0) or 0.0)
+    temporal_pct = float(quality_cfg.get("temporal_error_pct", 0.0) or 0.0)
 
-    if not any([missing_pct, duplicate_pct, outlier_pct, case_pct, whitespace_pct, email_pct]):
+    if not any([missing_pct, duplicate_pct, outlier_pct, case_pct, whitespace_pct, email_pct, temporal_pct]):
         return batch
 
     allow_corrupt_keys = bool(quality_cfg.get("allow_corrupt_keys", False))
@@ -149,5 +152,40 @@ def apply_quality_to_batch(
                         if cname not in key_cols:
                             tgt_row[cname] = val
                 tracker.counts["duplicate_rows"] += 1
+
+    # Intentional temporal error injection (only when explicitly requested)
+    if temporal_pct > 0:
+        from datetime import timedelta
+        from .temporal import parse_date_safe, parse_datetime_safe
+
+        temporal_cols = [
+            c for c in columns
+            if isinstance(c.get("rule"), dict)
+            and c["rule"].get("type") in (
+                "date_after",
+                "date_after_fk",
+                "billing_end_date",
+                "conditional_cancel_date",
+                "payment_date",
+                "watch_end_timestamp",
+            )
+        ]
+        for row in batch:
+            for col in temporal_cols:
+                cname = col["name"]
+                val = row.get(cname)
+                if val is None:
+                    continue
+                if rng.random() * 100.0 < temporal_pct:
+                    if col["type"] == "datetime":
+                        dt = parse_datetime_safe(val)
+                        if dt:
+                            row[cname] = (dt - timedelta(hours=rng.randint(2, 48))).strftime("%Y-%m-%d %H:%M:%S")
+                            tracker.counts["temporal_violations"] += 1
+                    else:
+                        d = parse_date_safe(val)
+                        if d:
+                            row[cname] = (d - timedelta(days=rng.randint(30, 400))).isoformat()
+                            tracker.counts["temporal_violations"] += 1
 
     return batch

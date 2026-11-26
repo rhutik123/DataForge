@@ -166,6 +166,25 @@
           </dl>
         </div>
       {% endif %}
+
+      {% if temporal_report and temporal_report.records_checked %}
+        <div class="border-t border-slate-100 dark:border-slate-800 pt-3">
+          <h2 class="text-base font-semibold text-slate-900 dark:text-white">Temporal Validation Report</h2>
+          <p class="text-xs text-slate-600 dark:text-slate-400 mt-1">
+            {{ temporal_report.records_checked }} temporal records checked &middot;
+            <strong class="{% if temporal_report.total_violations == 0 %}text-emerald-700 dark:text-emerald-400{% else %}text-amber-700 dark:text-amber-400{% endif %}">
+              {{ temporal_report.total_violations }} violations
+            </strong>
+          </p>
+          {% if temporal_report.checks %}
+            <ul class="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">
+              {% for rule_name, cnt in temporal_report.checks.items %}
+                <li><code>{{ rule_name }}</code>: {{ cnt }} checked</li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+        </div>
+      {% endif %}
     </section>
   </div>
 

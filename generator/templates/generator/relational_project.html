@@ -76,6 +76,10 @@
         <label class="label-text" for="rel_broken_fk">Broken FK % (Optional)</label>
         <input type="number" id="rel_broken_fk" min="0" max="50" step="0.5" value="0" class="input-field !w-36" />
       </div>
+      <div>
+        <label class="label-text" for="rel_temporal_err">Temporal Errors %</label>
+        <input type="number" id="rel_temporal_err" min="0" max="50" step="0.5" value="0" class="input-field !w-36" />
+      </div>
       <label class="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 pt-4">
         <input type="checkbox" id="rel_sqlite_skip" class="rounded border-slate-300 dark:border-slate-600" />
         Export SQLite without PK/FK/NOT NULL constraints (if injecting broken FKs or nulls)
@@ -272,6 +276,7 @@
     relState.quality = {
       missing_pct: Number(document.getElementById("rel_missing").value || 0),
       broken_fk_pct: Number(document.getElementById("rel_broken_fk").value || 0),
+      temporal_error_pct: Number(document.getElementById("rel_temporal_err").value || 0),
       sqlite_skip_constraints: document.getElementById("rel_sqlite_skip").checked,
     };
     document.getElementById("rel_payload_json").value = JSON.stringify(relState);

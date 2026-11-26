@@ -279,6 +279,7 @@ def validate_quality_config(quality: Any, valid_columns: set[str]) -> dict[str, 
             "whitespace_pct": 0.0,
             "invalid_email_pct": 0.0,
             "broken_fk_pct": 0.0,
+            "temporal_error_pct": 0.0,
             "target_columns": [],
             "allow_corrupt_keys": False,
             "sqlite_skip_constraints": False,
@@ -294,6 +295,7 @@ def validate_quality_config(quality: Any, valid_columns: set[str]) -> dict[str, 
         "whitespace_pct",
         "invalid_email_pct",
         "broken_fk_pct",
+        "temporal_error_pct",
     ]
     cleaned: dict[str, Any] = {}
     for field in pct_fields:
@@ -453,6 +455,8 @@ def validate_configuration(config: dict[str, Any]) -> dict[str, Any]:
             "columns": cleaned_cols,
             "is_external": is_external,
         }
+        if isinstance(t.get("entity_metadata_cols"), list):
+            table_entry["entity_metadata_cols"] = [str(x) for x in t["entity_metadata_cols"]]
         if is_external and t.get("source_file"):
             table_entry["source_file"] = str(t["source_file"])
             table_entry["id_column"] = str(t.get("id_column", ""))

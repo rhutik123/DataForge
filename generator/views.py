@@ -564,6 +564,7 @@ def job_detail(request: HttpRequest, job_id: uuid.UUID) -> HttpResponse:
     export_notes = (job.preview_json or {}).get("export_notes", [])
     applied_counts = (job.quality_summary or {}).get("applied_counts", {})
     quality_items = [(k.replace("_", " ").title(), v) for k, v in applied_counts.items()]
+    temporal_report = (job.quality_summary or {}).get("temporal_validation")
     existing_saved_seed = SavedSeed.objects.filter(seed_value=job.seed).first()
     context = {
         "job": job,
@@ -572,6 +573,7 @@ def job_detail(request: HttpRequest, job_id: uuid.UUID) -> HttpResponse:
         "preview_tables": preview_tables,
         "export_notes": export_notes,
         "quality_items": quality_items,
+        "temporal_report": temporal_report,
         "worker_status": get_worker_status(),
         "existing_saved_seed": existing_saved_seed,
     }
