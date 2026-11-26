@@ -1,11 +1,20 @@
 """
-DataForge One-Click Windows/Cross-Platform Launcher.
-Starts the hidden background generation worker, runs migrations,
-launches the Django web server (--noreload), opens the browser,
-and supervises the worker process.
+DataForge One-Click Launcher & Worker Supervisor.
+
+Handles:
+- Checking virtual environment & dependencies
+- Applying pending migrations
+- Independently detecting an already-running web server vs. background worker
+- Starting & supervising the hidden background worker (even if Django was
+  started separately via `python manage.py runserver`)
+- Never starting a duplicate Django server on port 8000
+- Never terminating an external web server it does not own
+- Graceful shutdown with configurable timeout
 """
 
+import argparse
 import importlib.util
+import json
 import os
 import socket
 import subprocess
@@ -20,10 +29,13 @@ LOGS_DIR = BASE_DIR / "logs"
 WORKER_LOG = LOGS_DIR / "worker.log"
 WORKER_PID_FILE = LOGS_DIR / "worker.pid"
 SERVER_PID_FILE = LOGS_DIR / "server.pid"
+HEARTBEAT_FILE = LOGS_DIR / "worker_heartbeat.json"
 SHUTDOWN_FLAG_FILE = LOGS_DIR / "shutdown.flag"
 SERVER_HOST = "127.0.0.1"
 SERVER_PORT = 8000
 APP_URL = f"http://{SERVER_HOST}:{SERVER_PORT}/"
+HEARTBEAT_STALE_SECONDS = 12.0
+DEFAULT_SHUTDOWN_TIMEOUT = float(os.getenv("DATAFORGE_SHUTDOWN_TIMEOUT", "30"))
 
 
 def _find_python() -> Path:
@@ -48,12 +60,6 @@ def _check_dependencies(python_exe: Path) -> bool:
     return res.returncode == 0
 
 
-def _is_port_open(host: str, port: int) -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.8)
-        return sock.connect_ex((host, port)) == 0
-
-
 def _is_pid_alive(pid: int) -> bool:
     if pid <= 0:
         return False
@@ -65,7 +71,15 @@ def _is_pid_alive(pid: int) -> bool:
         try:
             code = ctypes.c_ulong()
             if ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
-                return code.value == 259
+                if code.value != 259:
+                    return False
+                buf = ctypes.create_unicode_buffer(512)
+                size = ctypes.c_ulong(512)
+                if ctypes.windll.kernel32.QueryFullProcessImageNameW(
+                    handle, 0, buf, ctypes.byref(size)
+                ):
+                    return "python" in Path(buf.value).name.lower()
+                return True
             return False
         finally:
             ctypes.windll.kernel32.CloseHandle(handle)
@@ -76,13 +90,58 @@ def _is_pid_alive(pid: int) -> bool:
         return False
 
 
-def _read_pid(pid_file: Path) -> int | None:
+def _read_live_pid(pid_file: Path) -> int | None:
     if not pid_file.exists():
         return None
     try:
-        return int(pid_file.read_text(encoding="utf-8").strip())
+        pid = int(pid_file.read_text(encoding="utf-8").strip())
     except Exception:
+        pid_file.unlink(missing_ok=True)
         return None
+    if _is_pid_alive(pid):
+        return pid
+    # Clean up stale PID file
+    pid_file.unlink(missing_ok=True)
+    return None
+
+
+def _is_server_responding(url: str = APP_URL) -> bool:
+    try:
+        with urllib.request.urlopen(url, timeout=1.5) as resp:
+            return resp.status < 500
+    except Exception:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.8)
+            return sock.connect_ex((SERVER_HOST, SERVER_PORT)) == 0
+
+
+def _is_worker_healthy() -> bool:
+    pid = _read_live_pid(WORKER_PID_FILE)
+    if pid is None:
+        return False
+    if not HEARTBEAT_FILE.exists():
+        return True  # freshly starting
+    try:
+        data = json.loads(HEARTBEAT_FILE.read_text(encoding="utf-8"))
+        ts = float(data.get("timestamp", 0))
+        state = data.get("state", "ready")
+        if state == "error":
+            return False
+        return (time.time() - ts) <= HEARTBEAT_STALE_SECONDS
+    except Exception:
+        return False
+
+
+def _write_worker_error_heartbeat(msg: str) -> None:
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "pid": 0,
+        "state": "error",
+        "current_job_id": None,
+        "error": msg,
+        "timestamp": time.time(),
+    }
+    HEARTBEAT_FILE.write_text(json.dumps(payload), encoding="utf-8")
 
 
 def _start_worker(python_exe: Path) -> subprocess.Popen:
@@ -100,23 +159,47 @@ def _start_worker(python_exe: Path) -> subprocess.Popen:
         [str(python_exe), "manage.py", "run_generation_worker"],
         **kwargs,
     )
-    proc._log_fp = log_fp  # keep reference until closed
+    proc._log_fp = log_fp
     return proc
 
 
 def _wait_for_server(url: str, timeout: float = 20.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
-        try:
-            with urllib.request.urlopen(url, timeout=1.5) as resp:
-                if resp.status < 500:
-                    return True
-        except Exception:
-            time.sleep(0.4)
+        if _is_server_responding(url):
+            return True
+        time.sleep(0.4)
     return False
 
 
+def _recover_jobs_via_manage(python_exe: Path) -> None:
+    subprocess.run(
+        [
+            str(python_exe),
+            "manage.py",
+            "shell",
+            "-c",
+            "from generator.services.worker_health import recover_interrupted_jobs; recover_interrupted_jobs()",
+        ],
+        cwd=str(BASE_DIR),
+        capture_output=True,
+    )
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description="DataForge Launcher & Worker Supervisor")
+    parser.add_argument(
+        "--dev",
+        action="store_true",
+        help="Run Django runserver WITH auto-reloader for development while supervising the worker.",
+    )
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Do not open the web browser automatically.",
+    )
+    args = parser.parse_args()
+
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
     python_exe = _find_python()
 
@@ -129,11 +212,13 @@ def main() -> int:
         print("ERROR: Required dependencies are missing. Please run setup_dataforge.bat first.")
         return 1
 
-    # Detect already-running instance
-    existing_server = _read_pid(SERVER_PID_FILE)
-    if _is_port_open(SERVER_HOST, SERVER_PORT) or (existing_server and _is_pid_alive(existing_server)):
-        print(f"DataForge is already running at {APP_URL}")
-        webbrowser.open(APP_URL)
+    server_running = _is_server_responding(APP_URL)
+    worker_healthy = _is_worker_healthy()
+
+    if server_running and worker_healthy:
+        print(f"DataForge (web server and worker) is already running at {APP_URL}")
+        if not args.no_browser:
+            webbrowser.open(APP_URL)
         return 0
 
     if SHUTDOWN_FLAG_FILE.exists():
@@ -148,64 +233,95 @@ def main() -> int:
         print("ERROR: Database migration failed.")
         return 1
 
-    # Start worker only if not already alive
-    existing_worker = _read_pid(WORKER_PID_FILE)
+    # Start or attach to worker
     worker_proc: subprocess.Popen | None = None
-    if existing_worker and _is_pid_alive(existing_worker):
-        print(f"Background worker already running (PID {existing_worker}).")
+    external_worker_pid = _read_live_pid(WORKER_PID_FILE)
+    if external_worker_pid:
+        print(f"Monitoring existing background worker (PID {external_worker_pid}).")
     else:
         print("Starting background generation worker (hidden)...")
         worker_proc = _start_worker(python_exe)
 
-    print(f"Starting Django web server on {APP_URL} ...")
-    server_proc = subprocess.Popen(
-        [str(python_exe), "manage.py", "runserver", f"{SERVER_HOST}:{SERVER_PORT}", "--noreload"],
-        cwd=str(BASE_DIR),
-    )
-    SERVER_PID_FILE.write_text(str(server_proc.pid), encoding="utf-8")
-
-    if _wait_for_server(APP_URL):
-        print(f"DataForge is ready! Opening {APP_URL}")
-        webbrowser.open(APP_URL)
+    # Start web server only if not already running
+    server_proc: subprocess.Popen | None = None
+    server_owned = False
+    if server_running:
+        print(
+            f"Detected an already-running web server at {APP_URL}. "
+            "Supervising background worker only (will not terminate external web server)."
+        )
     else:
-        print(f"Server started; open {APP_URL} in your browser.")
+        cmd = [str(python_exe), "manage.py", "runserver", f"{SERVER_HOST}:{SERVER_PORT}"]
+        if not args.dev:
+            cmd.append("--noreload")
+        print(f"Starting Django web server on {APP_URL} {'(dev reloader)' if args.dev else ''}...")
+        server_proc = subprocess.Popen(cmd, cwd=str(BASE_DIR))
+        server_owned = True
+        SERVER_PID_FILE.write_text(str(server_proc.pid), encoding="utf-8")
+
+        if _wait_for_server(APP_URL):
+            print(f"DataForge is ready! Opening {APP_URL}")
+            if not args.no_browser:
+                webbrowser.open(APP_URL)
+        else:
+            print(f"Server started; open {APP_URL} in your browser.")
+
+    if server_running and not args.no_browser:
+        webbrowser.open(APP_URL)
 
     print("Keep this window open while using DataForge, or run stop_dataforge.bat to shut down.")
 
     restart_timestamps: list[float] = []
+    worker_disabled = False
     try:
         while True:
             if SHUTDOWN_FLAG_FILE.exists():
                 print("Shutdown requested via stop_dataforge.bat...")
                 break
 
-            if server_proc.poll() is not None:
-                print(f"Web server exited with code {server_proc.returncode}.")
+            if server_owned and server_proc is not None and server_proc.poll() is not None:
+                print(f"Managed web server exited with code {server_proc.returncode}.")
                 break
 
-            if worker_proc is not None and worker_proc.poll() is not None:
-                exit_code = worker_proc.returncode
-                try:
-                    worker_proc._log_fp.close()
-                except Exception:
-                    pass
+            if not server_owned and not _is_server_responding(APP_URL):
+                print("External web server stopped responding. Stopping worker supervision...")
+                break
 
-                if SHUTDOWN_FLAG_FILE.exists():
-                    break
+            # Supervise worker (whether launched by us or attached externally)
+            worker_exited = False
+            exit_code = None
+            if worker_proc is not None:
+                if worker_proc.poll() is not None:
+                    worker_exited = True
+                    exit_code = worker_proc.returncode
+                    try:
+                        worker_proc._log_fp.close()
+                    except Exception:
+                        pass
+                    worker_proc = None
+            elif not worker_disabled:
+                # Attached external worker: check PID + heartbeat
+                if _read_live_pid(WORKER_PID_FILE) is None:
+                    worker_exited = True
 
+            if worker_exited and not SHUTDOWN_FLAG_FILE.exists() and not worker_disabled:
+                print(
+                    f"WARNING: Background worker exited unexpectedly"
+                    f"{f' (code {exit_code})' if exit_code is not None else ''}. "
+                    "Recovering interrupted jobs..."
+                )
+                _recover_jobs_via_manage(python_exe)
                 now = time.time()
                 restart_timestamps = [t for t in restart_timestamps if now - t < 60.0]
                 if len(restart_timestamps) >= 3:
-                    print(
-                        "ERROR: Background worker exited repeatedly (code "
-                        f"{exit_code}). Check logs/worker.log. Not restarting again."
+                    err_msg = (
+                        "Background worker exited repeatedly. Check logs/worker.log. "
+                        "Automatic restart paused."
                     )
-                    worker_proc = None
+                    print(f"ERROR: {err_msg}")
+                    _write_worker_error_heartbeat(err_msg)
+                    worker_disabled = True
                 else:
-                    print(
-                        f"WARNING: Background worker exited unexpectedly (code {exit_code}). "
-                        "Restarting safely..."
-                    )
                     restart_timestamps.append(now)
                     worker_proc = _start_worker(python_exe)
 
@@ -216,24 +332,40 @@ def main() -> int:
 
     finally:
         SHUTDOWN_FLAG_FILE.write_text(str(time.time()), encoding="utf-8")
-        if server_proc.poll() is None:
-            server_proc.terminate()
-            try:
-                server_proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                server_proc.kill()
 
+        # Wait for worker to finish active batch and exit cleanly
+        deadline = time.time() + DEFAULT_SHUTDOWN_TIMEOUT
         if worker_proc is not None and worker_proc.poll() is None:
-            try:
-                worker_proc.wait(timeout=8)
-            except subprocess.TimeoutExpired:
+            print(f"Waiting up to {int(DEFAULT_SHUTDOWN_TIMEOUT)}s for worker to finish safe batch shutdown...")
+            while time.time() < deadline and worker_proc.poll() is None:
+                time.sleep(0.5)
+            if worker_proc.poll() is None:
+                print("WARNING: Worker did not exit within timeout; terminating worker.")
                 worker_proc.terminate()
+                try:
+                    worker_proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    worker_proc.kill()
             try:
                 worker_proc._log_fp.close()
             except Exception:
                 pass
 
-        SERVER_PID_FILE.unlink(missing_ok=True)
+        # Stop only the web server owned by this launcher
+        if server_owned and server_proc is not None:
+            if server_proc.poll() is None:
+                server_proc.terminate()
+                try:
+                    server_proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    server_proc.kill()
+            if _read_live_pid(SERVER_PID_FILE) is None:
+                SERVER_PID_FILE.unlink(missing_ok=True)
+
+        if _read_live_pid(WORKER_PID_FILE) is None:
+            WORKER_PID_FILE.unlink(missing_ok=True)
+            HEARTBEAT_FILE.unlink(missing_ok=True)
+
         SHUTDOWN_FLAG_FILE.unlink(missing_ok=True)
         print("DataForge stopped cleanly.")
 

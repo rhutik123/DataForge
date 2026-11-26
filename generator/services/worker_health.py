@@ -42,7 +42,17 @@ def is_pid_alive(pid: int) -> bool:
         try:
             exit_code = ctypes.c_ulong()
             if ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
-                return exit_code.value == STILL_ACTIVE
+                if exit_code.value != STILL_ACTIVE:
+                    return False
+                # Verify process image name contains python to avoid stale recycled PIDs
+                buf = ctypes.create_unicode_buffer(512)
+                size = ctypes.c_ulong(512)
+                if ctypes.windll.kernel32.QueryFullProcessImageNameW(
+                    handle, 0, buf, ctypes.byref(size)
+                ):
+                    exe_name = Path(buf.value).name.lower()
+                    return "python" in exe_name
+                return True
             return False
         finally:
             ctypes.windll.kernel32.CloseHandle(handle)

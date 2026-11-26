@@ -95,3 +95,25 @@ class JobLifecycleTests(TestCase):
         self.assertIn(status["status"], ("online", "starting", "offline", "error"))
         resp = self.client.get(reverse("generator:worker_status_api"))
         self.assertEqual(resp.status_code, 200)
+
+    def test_stale_pid_not_treated_as_live_and_stop_cleans_stale_files(self):
+        from generator.services.worker_health import (
+            LOGS_DIR,
+            SERVER_PID_FILE,
+            WORKER_PID_FILE,
+            is_pid_alive,
+        )
+        import stop_dataforge
+
+        self.assertFalse(is_pid_alive(99999999))
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        WORKER_PID_FILE.write_text("99999999", encoding="utf-8")
+        SERVER_PID_FILE.write_text("99999998", encoding="utf-8")
+        try:
+            rc = stop_dataforge.main()
+            self.assertEqual(rc, 0)
+            self.assertFalse(WORKER_PID_FILE.exists())
+            self.assertFalse(SERVER_PID_FILE.exists())
+        finally:
+            WORKER_PID_FILE.unlink(missing_ok=True)
+            SERVER_PID_FILE.unlink(missing_ok=True)

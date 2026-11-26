@@ -28,15 +28,25 @@ DataForge is a general-purpose synthetic dataset and relational database generat
 ### First-Time Setup
 Double-click **`setup_dataforge.bat`** (creates `.venv`, installs dependencies, compiles Tailwind CSS v4, creates `logs/` and `media/`, and runs database migrations).
 
-### Normal Startup (One Click)
+### Normal Startup (Recommended — One Click)
 Double-click **`start_dataforge.bat`**.
 - Runs `launch_dataforge.py`
+- Applies pending database migrations
 - Starts the background generation worker silently (no second terminal window)
 - Starts the Django web server (`http://127.0.0.1:8000/`)
-- Opens DataForge in your default browser
+- Opens DataForge in your default browser and supervises the worker
+
+### Manual Development Usage
+- **Web server only**: `.\.venv\Scripts\python.exe manage.py runserver`
+  - Starts **only** the Django website (does **not** automatically start dataset processing). If you run `launch_dataforge.py` while `runserver` is already running, it detects the existing server, starts and supervises the missing worker, and will not terminate your external `runserver` on shutdown.
+- **Combined Dev Mode (reloader + worker)**: Double-click **`dev_start.bat`** (or run `.\.venv\Scripts\python.exe launch_dataforge.py --dev`) to run Django's auto-reloader together with the supervised background worker.
 
 ### Closing DataForge
-Double-click **`stop_dataforge.bat`** (or press `Ctrl+C` in the launcher window) to gracefully stop the web server and background worker, cancel any active batch cleanly, and remove PID files.
+Double-click **`stop_dataforge.bat`** (or press `Ctrl+C` in the launcher window) to:
+1. Signal graceful shutdown (`logs/shutdown.flag`)
+2. Wait up to `DATAFORGE_SHUTDOWN_TIMEOUT` seconds (default `30`) for any active job to reach a safe batch boundary, close writers, clean partial files, and mark the job `cancelled`
+3. Stop only the web server owned by the launcher (external `runserver` processes are left untouched)
+4. Clean up verified PID and heartbeat files
 
 ---
 
