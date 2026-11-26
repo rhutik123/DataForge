@@ -6,6 +6,7 @@ import csv
 import logging
 import random
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -19,12 +20,13 @@ from .generation import generate_table_batches
 from .quality import QualityTracker
 from .relationships import ForeignKeyProvider
 from .validation import check_disk_space
+from .worker_health import is_shutdown_requested, write_heartbeat
 
 logger = logging.getLogger(__name__)
 
 
 class JobCancelledError(Exception):
-    """Raised when a running generation job is cancelled by the user."""
+    """Raised when a running generation job is cancelled by the user or shutdown."""
 
 
 def _slugify_filename(name: str) -> str:
@@ -34,11 +36,9 @@ def _slugify_filename(name: str) -> str:
 
 def _compute_batch_size(total_columns: int) -> int:
     default_bs = getattr(settings, "DATAFORGE_DEFAULT_BATCH_SIZE", 25_000)
-    # Scale down batch size slightly for very wide tables to keep memory bounded
     if total_columns <= 10:
         return default_bs
-    scaled = max(2000, int(default_bs * (10 / total_columns)))
-    return scaled
+    return max(2000, int(default_bs * (10 / total_columns)))
 
 
 def _collect_fk_targets(tables: list[dict[str, Any]]) -> dict[str, set[str]]:
@@ -60,37 +60,96 @@ def _stream_external_csv_table(
     if not source_path.exists():
         raise FileNotFoundError("Uploaded source CSV file is no longer available.")
 
-    collected: dict[str, list[Any]] = {c: [] for c in fk_targets}
+    for target_col in fk_targets:
+        fk_provider.create_disk_source(table_cfg["name"], target_col)
+
     col_names = [c["name"] for c in table_cfg["columns"]]
+    counts: dict[str, int] = {c: 0 for c in fk_targets}
 
     with open(source_path, "r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         batch: list[dict[str, Any]] = []
+        buf_fk: dict[str, list[str]] = {c: [] for c in fk_targets}
         for raw_row in reader:
             row = {cname: raw_row.get(cname, "") for cname in col_names}
             for target_col in fk_targets:
                 val = row.get(target_col)
                 if val not in (None, ""):
-                    collected[target_col].append(val)
+                    buf_fk[target_col].append(str(val))
             batch.append(row)
             if len(batch) >= batch_size:
+                for target_col, vals in buf_fk.items():
+                    if vals:
+                        counts[target_col] = fk_provider.append_disk_values(
+                            table_cfg["name"], target_col, vals
+                        )
+                        vals.clear()
                 yield batch
                 batch = []
         if batch:
+            for target_col, vals in buf_fk.items():
+                if vals:
+                    counts[target_col] = fk_provider.append_disk_values(
+                        table_cfg["name"], target_col, vals
+                    )
             yield batch
 
-    for cname, vals in collected.items():
-        if not vals:
+    for cname, cnt in counts.items():
+        if cnt == 0:
             raise ValueError(
                 f"No non-empty values found in ID column '{cname}' of uploaded CSV."
             )
-        fk_provider.register_values(table_cfg["name"], cname, vals)
+
+
+def cleanup_job_upload_file(job: GenerationJob) -> None:
+    """Safely remove an uploaded CSV once no active job still needs it."""
+    if not job.uploaded_file_path:
+        return
+    in_use = (
+        GenerationJob.objects.filter(
+            uploaded_file_path=job.uploaded_file_path,
+            status__in=["queued", "running"],
+        )
+        .exclude(id=job.id)
+        .exists()
+    )
+    if not in_use:
+        try:
+            Path(job.uploaded_file_path).unlink(missing_ok=True)
+        except Exception:
+            logger.warning("Could not delete uploaded file %s", job.uploaded_file_path)
+
+
+def cleanup_abandoned_uploads(max_age_hours: int = 24) -> int:
+    """Remove orphaned upload files older than max_age_hours not tied to active jobs."""
+    uploads_dir = Path(settings.DATAFORGE_UPLOADS_DIR)
+    if not uploads_dir.exists():
+        return 0
+    active_paths = set(
+        GenerationJob.objects.filter(status__in=["queued", "running"])
+        .exclude(uploaded_file_path="")
+        .values_list("uploaded_file_path", flat=True)
+    )
+    cutoff = time.time() - (max_age_hours * 3600)
+    removed = 0
+    for fpath in uploads_dir.iterdir():
+        if not fpath.is_file():
+            continue
+        if str(fpath) in active_paths:
+            continue
+        try:
+            if fpath.stat().st_mtime < cutoff:
+                fpath.unlink(missing_ok=True)
+                removed += 1
+        except Exception:
+            pass
+    return removed
 
 
 def execute_generation_job(job: GenerationJob) -> None:
     """
     Execute a queued GenerationJob using streaming batch generation and export.
-    Updates progress in the database and respects cancellation requests.
+    Updates progress in the database and respects cancellation & shutdown requests.
     """
     config = job.configuration
     tables = config.get("tables", [])
@@ -107,24 +166,32 @@ def execute_generation_job(job: GenerationJob) -> None:
         )
         job.completed_at = timezone.now()
         job.save(update_fields=["status", "error_message", "completed_at"])
+        cleanup_job_upload_file(job)
         return
 
     rng = random.Random(job.seed)
     faker = Faker(locale)
     faker.seed_instance(job.seed)
 
-    fk_provider = ForeignKeyProvider()
+    output_dir = settings.DATAFORGE_GENERATED_DIR / str(job.id)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    fk_provider = ForeignKeyProvider(work_dir=output_dir)
     fk_targets = _collect_fk_targets(tables)
     tracker = QualityTracker(quality_cfg)
 
     max_cols = max((len(t["columns"]) for t in tables), default=1)
     batch_size = _compute_batch_size(max_cols)
 
-    output_dir = settings.DATAFORGE_GENERATED_DIR / str(job.id)
-    output_dir.mkdir(parents=True, exist_ok=True)
     base_name = _slugify_filename(job.dataset_name)
+    skip_constraints = bool(quality_cfg.get("sqlite_skip_constraints", False))
+    sqlite_strict = output_format == "sqlite" and not skip_constraints
 
-    exporter = get_exporter(output_format, output_dir, base_name, tables)
+    exporter_kwargs: dict[str, Any] = {}
+    if output_format == "sqlite":
+        exporter_kwargs["skip_constraints"] = skip_constraints
+
+    exporter = get_exporter(output_format, output_dir, base_name, tables, **exporter_kwargs)
     preview_tables: dict[str, dict[str, Any]] = {}
     processed = 0
     total_rows = max(1, job.total_rows)
@@ -153,13 +220,13 @@ def execute_generation_job(job: GenerationJob) -> None:
                     quality_cfg=quality_cfg,
                     tracker=tracker,
                     collect_fk_columns=fk_targets.get(tname, set()),
+                    sqlite_strict=sqlite_strict,
                 )
 
             for batch in batch_iter:
-                # Check cancellation before writing next batch
                 job.refresh_from_db(fields=["cancel_requested"])
-                if job.cancel_requested:
-                    raise JobCancelledError("Job cancelled by user.")
+                if job.cancel_requested or is_shutdown_requested():
+                    raise JobCancelledError("Job cancelled.")
 
                 exporter.write_batch(table_cfg, batch)
 
@@ -174,6 +241,7 @@ def execute_generation_job(job: GenerationJob) -> None:
                     processed_rows=processed,
                     progress_percentage=pct,
                 )
+                write_heartbeat("running", current_job_id=str(job.id))
 
             exporter.finish_table(table_cfg)
             preview_tables[tname] = {
@@ -209,9 +277,10 @@ def execute_generation_job(job: GenerationJob) -> None:
     except JobCancelledError:
         exporter.abort_cleanup()
         job.status = "cancelled"
-        job.error_message = "Generation was cancelled by the user."
+        job.cancel_requested = True
+        job.error_message = "Generation was cancelled."
         job.completed_at = timezone.now()
-        job.save(update_fields=["status", "error_message", "completed_at"])
+        job.save(update_fields=["status", "cancel_requested", "error_message", "completed_at"])
 
     except Exception as exc:
         logger.exception("Generation job %s failed", job.id)
@@ -220,3 +289,7 @@ def execute_generation_job(job: GenerationJob) -> None:
         job.error_message = f"Generation failed: {exc}"
         job.completed_at = timezone.now()
         job.save(update_fields=["status", "error_message", "completed_at"])
+
+    finally:
+        fk_provider.close()
+        cleanup_job_upload_file(job)

@@ -5,8 +5,8 @@
 <div class="space-y-6">
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
     <div>
-      <h1 class="text-2xl font-bold text-slate-900">Custom &amp; Guided Dataset Builder</h1>
-      <p class="mt-1 text-sm text-slate-600">
+      <h1 class="text-2xl font-bold text-slate-900 dark:text-white">Custom &amp; Guided Dataset Builder</h1>
+      <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
         Build a schema from scratch or load a domain template to add, remove, rename, reorder, and configure columns.
       </p>
     </div>
@@ -59,9 +59,8 @@
           {% endfor %}
         </select>
       </div>
-      <div class="md:col-span-3 lg:col-span-2">
-        <label class="label-text" for="ds_seed">Random Seed (optional)</label>
-        <input type="number" id="ds_seed" placeholder="Leave blank for new random seed" class="input-field" />
+      <div class="md:col-span-3 lg:col-span-3">
+        {% include "generator/_seed_selector.html" with input_id="ds_seed" input_name="ds_seed_ui" select_id="ds_seed_select" seed_value=prefill_seed %}
       </div>
     </section>
 
@@ -69,8 +68,8 @@
     <section class="card p-6 space-y-4">
       <div class="flex items-center justify-between">
         <div>
-          <h2 class="text-lg font-semibold text-slate-900">Columns (<span id="col-count-badge">0</span>)</h2>
-          <p class="text-xs text-slate-500">
+          <h2 class="text-lg font-semibold text-slate-900 dark:text-white">Columns (<span id="col-count-badge">0</span>)</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">
             Configure types, ranges, distributions, uniqueness, and nullability.
           </p>
         </div>
@@ -83,19 +82,19 @@
     <!-- Data Quality & Error Injection -->
     <section class="card p-6 space-y-4">
       <div>
-        <h2 class="text-lg font-semibold text-slate-900">Data Quality &amp; Error Injection (Optional)</h2>
-        <p class="text-xs text-slate-500">
-          Intentionally introduce realistic data imperfections for data-cleaning practice. Primary keys remain protected by default.
+        <h2 class="text-lg font-semibold text-slate-900 dark:text-white">Data Quality &amp; Error Injection (Optional)</h2>
+        <p class="text-xs text-slate-500 dark:text-slate-400">
+          Intentionally introduce realistic data imperfections for data-cleaning practice. Total row count and primary keys are preserved by default.
         </p>
       </div>
 
       <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
         <div>
-          <label class="label-text" for="q_missing" title="Percentage of non-key cells set to empty/null">Missing %</label>
+          <label class="label-text" for="q_missing" title="Percentage of eligible cells set to empty/null">Missing %</label>
           <input type="number" id="q_missing" min="0" max="50" step="0.5" value="0" class="input-field" />
         </div>
         <div>
-          <label class="label-text" for="q_duplicate" title="Percentage of rows duplicated per batch">Duplicates %</label>
+          <label class="label-text" for="q_duplicate" title="Percentage of rows replaced with duplicate records (row count stays exact)">Duplicates %</label>
           <input type="number" id="q_duplicate" min="0" max="50" step="0.5" value="0" class="input-field" />
         </div>
         <div>
@@ -116,9 +115,29 @@
         </div>
       </div>
 
-      <div>
-        <label class="label-text" for="q_targets">Target Columns (optional, comma-separated; leave blank for all eligible non-key columns)</label>
-        <input type="text" id="q_targets" placeholder="e.g. marks, email, city" class="input-field" />
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+        <div>
+          <label class="label-text" for="q_dup_mode">Duplicate Mode</label>
+          <select id="q_dup_mode" class="input-field">
+            <option value="business">Business Duplicates (preserve unique PKs)</option>
+            <option value="exact">Exact Duplicate Rows (requires Allow Corrupt Keys)</option>
+          </select>
+        </div>
+        <div>
+          <label class="label-text" for="q_targets">Target Columns (optional, comma-separated)</label>
+          <input type="text" id="q_targets" placeholder="e.g. marks, email, city" class="input-field" />
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-6 pt-1 text-xs text-slate-700 dark:text-slate-300">
+        <label class="inline-flex items-center gap-2">
+          <input type="checkbox" id="q_corrupt_keys" class="rounded border-slate-300 dark:border-slate-600" />
+          Allow corrupting primary keys (advanced)
+        </label>
+        <label class="inline-flex items-center gap-2">
+          <input type="checkbox" id="q_sqlite_skip" class="rounded border-slate-300 dark:border-slate-600" />
+          Export SQLite without PK/FK/NOT NULL constraints (if corrupting keys)
+        </label>
       </div>
     </section>
 
@@ -135,6 +154,7 @@
   const COLUMN_TYPES = {{ column_types|safe }};
   const DISTRIBUTIONS = {{ distributions|safe }};
   let state = {{ initial_config_json|safe }};
+  const prefillSeed = "{{ prefill_seed|default:''|escapejs }}";
 
   const dsName = document.getElementById("ds_name");
   const dsTable = document.getElementById("ds_table");
@@ -152,27 +172,31 @@
     dsRows.value = tbl.row_count || 1000;
     dsFormat.value = state.output_format || "csv";
     dsLocale.value = state.locale || "en_US";
-    dsSeed.value = state.seed || "";
+    dsSeed.value = prefillSeed || state.seed || "";
+    dsSeed.dispatchEvent(new Event("input", { bubbles: true }));
 
     const q = state.quality || {};
     document.getElementById("q_missing").value = q.missing_pct || 0;
     document.getElementById("q_duplicate").value = q.duplicate_pct || 0;
+    document.getElementById("q_dup_mode").value = q.duplicate_mode || "business";
     document.getElementById("q_outlier").value = q.outlier_pct || 0;
     document.getElementById("q_case").value = q.inconsistent_case_pct || 0;
     document.getElementById("q_whitespace").value = q.whitespace_pct || 0;
     document.getElementById("q_email").value = q.invalid_email_pct || 0;
     document.getElementById("q_targets").value = (q.target_columns || []).join(", ");
+    document.getElementById("q_corrupt_keys").checked = Boolean(q.allow_corrupt_keys);
+    document.getElementById("q_sqlite_skip").checked = Boolean(q.sqlite_skip_constraints);
   }
 
   function renderTypeOptions(col, idx) {
     const t = col.type;
     if (t === "integer" || t === "decimal" || t === "percentage") {
       return `
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2 pt-2 border-t border-slate-100">
-          <div><label class="text-[11px] text-slate-500">Min</label><input type="number" step="any" data-idx="${idx}" data-field="min_value" value="${col.min_value ?? 0}" class="input-field !py-1 col-input" /></div>
-          <div><label class="text-[11px] text-slate-500">Max</label><input type="number" step="any" data-idx="${idx}" data-field="max_value" value="${col.max_value ?? 100}" class="input-field !py-1 col-input" /></div>
-          <div><label class="text-[11px] text-slate-500">Decimals</label><input type="number" min="0" max="10" data-idx="${idx}" data-field="decimal_places" value="${col.decimal_places ?? (t === 'integer' ? 0 : 2)}" class="input-field !py-1 col-input" /></div>
-          <div><label class="text-[11px] text-slate-500" title="Normal: values cluster around average; Skewed: more values near minimum">Distribution</label>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-700">
+          <div><label class="text-[11px] text-slate-500 dark:text-slate-400">Min</label><input type="number" step="any" data-idx="${idx}" data-field="min_value" value="${col.min_value ?? 0}" class="input-field !py-1 col-input" /></div>
+          <div><label class="text-[11px] text-slate-500 dark:text-slate-400">Max</label><input type="number" step="any" data-idx="${idx}" data-field="max_value" value="${col.max_value ?? 100}" class="input-field !py-1 col-input" /></div>
+          <div><label class="text-[11px] text-slate-500 dark:text-slate-400">Decimals</label><input type="number" min="0" max="10" data-idx="${idx}" data-field="decimal_places" value="${col.decimal_places ?? (t === 'integer' ? 0 : 2)}" class="input-field !py-1 col-input" /></div>
+          <div><label class="text-[11px] text-slate-500 dark:text-slate-400">Distribution</label>
             <select data-idx="${idx}" data-field="distribution" class="input-field !py-1 col-input">
               ${DISTRIBUTIONS.map(d => `<option value="${d}" ${col.distribution === d ? "selected" : ""}>${d}</option>`).join("")}
             </select>
@@ -181,24 +205,24 @@
     }
     if (t === "date" || t === "datetime") {
       return `
-        <div class="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-100">
-          <div><label class="text-[11px] text-slate-500">Start Date</label><input type="date" data-idx="${idx}" data-field="start_date" value="${col.start_date || '2022-01-01'}" class="input-field !py-1 col-input" /></div>
-          <div><label class="text-[11px] text-slate-500">End Date</label><input type="date" data-idx="${idx}" data-field="end_date" value="${col.end_date || '2026-12-31'}" class="input-field !py-1 col-input" /></div>
+        <div class="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-700">
+          <div><label class="text-[11px] text-slate-500 dark:text-slate-400">Start Date</label><input type="date" data-idx="${idx}" data-field="start_date" value="${col.start_date || '2022-01-01'}" class="input-field !py-1 col-input" /></div>
+          <div><label class="text-[11px] text-slate-500 dark:text-slate-400">End Date</label><input type="date" data-idx="${idx}" data-field="end_date" value="${col.end_date || '2026-12-31'}" class="input-field !py-1 col-input" /></div>
         </div>`;
     }
     if (t === "categorical") {
       const cats = Array.isArray(col.categories) ? col.categories.join(", ") : (col.categories || "A, B, C");
       const weights = Array.isArray(col.weights) ? col.weights.join(", ") : (col.weights || "");
       return `
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-100">
-          <div><label class="text-[11px] text-slate-500">Allowed Values (comma-separated)</label><input type="text" data-idx="${idx}" data-field="categories" value="${cats}" class="input-field !py-1 col-input" /></div>
-          <div><label class="text-[11px] text-slate-500">Optional Weights (comma-separated)</label><input type="text" data-idx="${idx}" data-field="weights" value="${weights}" placeholder="e.g. 50, 30, 20" class="input-field !py-1 col-input" /></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-700">
+          <div><label class="text-[11px] text-slate-500 dark:text-slate-400">Allowed Values (comma-separated)</label><input type="text" data-idx="${idx}" data-field="categories" value="${cats}" class="input-field !py-1 col-input" /></div>
+          <div><label class="text-[11px] text-slate-500 dark:text-slate-400">Optional Weights (comma-separated)</label><input type="text" data-idx="${idx}" data-field="weights" value="${weights}" placeholder="e.g. 50, 30, 20" class="input-field !py-1 col-input" /></div>
         </div>`;
     }
     if (t === "unique_id") {
       return `
-        <div class="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-100">
-          <div><label class="text-[11px] text-slate-500">ID Prefix</label><input type="text" data-idx="${idx}" data-field="prefix" value="${col.prefix || 'ID-'}" class="input-field !py-1 col-input" /></div>
+        <div class="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-700">
+          <div><label class="text-[11px] text-slate-500 dark:text-slate-400">ID Prefix</label><input type="text" data-idx="${idx}" data-field="prefix" value="${col.prefix || 'ID-'}" class="input-field !py-1 col-input" /></div>
         </div>`;
     }
     return "";
@@ -208,22 +232,22 @@
     const cols = state.tables[0].columns;
     colBadge.textContent = cols.length;
     colsContainer.innerHTML = cols.map((col, idx) => `
-      <div class="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+      <div class="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3">
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
           <div class="sm:col-span-4">
-            <label class="text-[11px] text-slate-500">Column Name</label>
+            <label class="text-[11px] text-slate-500 dark:text-slate-400">Column Name</label>
             <input type="text" data-idx="${idx}" data-field="name" value="${col.name}" class="input-field !py-1.5 col-input" required />
           </div>
           <div class="sm:col-span-3">
-            <label class="text-[11px] text-slate-500">Type</label>
+            <label class="text-[11px] text-slate-500 dark:text-slate-400">Type</label>
             <select data-idx="${idx}" data-field="type" class="input-field !py-1.5 col-type-select">
               ${COLUMN_TYPES.map(t => `<option value="${t}" ${col.type === t ? "selected" : ""}>${t}</option>`).join("")}
             </select>
           </div>
           <div class="sm:col-span-3 flex items-center gap-3 pt-4">
-            <label class="inline-flex items-center gap-1 text-xs text-slate-700"><input type="checkbox" data-idx="${idx}" data-field="nullable" class="col-check" ${col.nullable ? "checked" : ""} /> Nullable</label>
-            <label class="inline-flex items-center gap-1 text-xs text-slate-700"><input type="checkbox" data-idx="${idx}" data-field="unique" class="col-check" ${col.unique ? "checked" : ""} /> Unique</label>
-            <label class="inline-flex items-center gap-1 text-xs text-slate-700"><input type="checkbox" data-idx="${idx}" data-field="is_primary_key" class="col-check" ${col.is_primary_key ? "checked" : ""} /> PK</label>
+            <label class="inline-flex items-center gap-1 text-xs text-slate-700 dark:text-slate-300"><input type="checkbox" data-idx="${idx}" data-field="nullable" class="col-check" ${col.nullable ? "checked" : ""} /> Nullable</label>
+            <label class="inline-flex items-center gap-1 text-xs text-slate-700 dark:text-slate-300"><input type="checkbox" data-idx="${idx}" data-field="unique" class="col-check" ${col.unique ? "checked" : ""} /> Unique</label>
+            <label class="inline-flex items-center gap-1 text-xs text-slate-700 dark:text-slate-300"><input type="checkbox" data-idx="${idx}" data-field="is_primary_key" class="col-check" ${col.is_primary_key ? "checked" : ""} /> PK</label>
           </div>
           <div class="sm:col-span-2 flex justify-end gap-1 pt-4">
             <button type="button" onclick="moveCol(${idx}, -1)" class="btn-secondary !px-2 !py-1 text-xs" title="Move Up">&uarr;</button>
@@ -317,11 +341,14 @@
     state.quality = {
       missing_pct: Number(document.getElementById("q_missing").value || 0),
       duplicate_pct: Number(document.getElementById("q_duplicate").value || 0),
+      duplicate_mode: document.getElementById("q_dup_mode").value,
       outlier_pct: Number(document.getElementById("q_outlier").value || 0),
       inconsistent_case_pct: Number(document.getElementById("q_case").value || 0),
       whitespace_pct: Number(document.getElementById("q_whitespace").value || 0),
       invalid_email_pct: Number(document.getElementById("q_email").value || 0),
       target_columns: document.getElementById("q_targets").value.split(",").map(s => s.trim()).filter(Boolean),
+      allow_corrupt_keys: document.getElementById("q_corrupt_keys").checked,
+      sqlite_skip_constraints: document.getElementById("q_sqlite_skip").checked,
     };
     document.getElementById("payload_json").value = JSON.stringify(state);
   });

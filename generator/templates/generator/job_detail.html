@@ -7,19 +7,19 @@
   <section class="card p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
     <div>
       <div class="flex items-center gap-3">
-        <h1 class="text-2xl font-bold text-slate-900">{{ job.dataset_name }}</h1>
+        <h1 class="text-2xl font-bold text-slate-900 dark:text-white">{{ job.dataset_name }}</h1>
         <span id="job-status-badge" class="inline-flex items-center rounded-full px-3 py-0.5 text-xs font-semibold
-          {% if job.status == 'completed' %}bg-emerald-100 text-emerald-800
-          {% elif job.status == 'running' %}bg-indigo-100 text-indigo-800
-          {% elif job.status == 'queued' %}bg-amber-100 text-amber-800
-          {% elif job.status == 'cancelled' %}bg-slate-200 text-slate-700
-          {% else %}bg-red-100 text-red-800{% endif %}">
+          {% if job.status == 'completed' %}bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300
+          {% elif job.status == 'running' %}bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300
+          {% elif job.status == 'queued' %}bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300
+          {% elif job.status == 'cancelled' %}bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300
+          {% else %}bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-300{% endif %}">
           {{ job.get_status_display }}
         </span>
       </div>
-      <p class="mt-1 text-xs text-slate-500">
-        Job ID: <code class="text-slate-700">{{ job.id }}</code> &middot;
-        Seed: <code class="text-slate-700">{{ job.seed }}</code> &middot;
+      <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+        Job ID: <code class="text-slate-700 dark:text-slate-300">{{ job.id }}</code> &middot;
+        Seed: <code id="job-seed-code" class="text-indigo-700 dark:text-indigo-300 font-semibold">{{ job.seed }}</code> &middot;
         Format: <span class="uppercase font-semibold">{{ job.output_format }}</span> &middot;
         Tables: {{ job.table_count }} &middot; Columns: {{ job.column_count }}
       </p>
@@ -51,38 +51,66 @@
         <button type="submit" class="btn-secondary" title="Generate a fresh dataset with a new random seed">New Seed</button>
       </form>
 
-      <form method="post" action="{% url 'generator:job_delete' job.id %}" onsubmit="return confirm('Delete this job and its output file?');">
-        {% csrf_token %}
-        <button type="submit" class="btn-danger">Delete</button>
-      </form>
+      {% if job.is_terminal %}
+        <form method="post" action="{% url 'generator:job_delete' job.id %}" onsubmit="return confirm('Delete this job and its output file?');">
+          {% csrf_token %}
+          <button type="submit" class="btn-danger">Delete</button>
+        </form>
+      {% endif %}
     </div>
+  </section>
+
+  <!-- Save Seed to Library -->
+  <section class="card p-5">
+    {% if existing_saved_seed %}
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="text-slate-600 dark:text-slate-300">
+          Seed <code class="font-semibold text-indigo-700 dark:text-indigo-300">{{ job.seed }}</code> is saved in your Seed Library as
+          <strong class="text-slate-900 dark:text-white">{{ existing_saved_seed.name }}</strong>.
+        </span>
+        <a href="{% url 'generator:seed_library' %}" class="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline">View Seed Library</a>
+      </div>
+    {% else %}
+      <form method="post" action="{% url 'generator:save_seed_from_job' job.id %}" class="flex flex-col md:flex-row md:items-end gap-3">
+        {% csrf_token %}
+        <div class="flex-1">
+          <label class="label-text" for="save_seed_name">Save Seed ({{ job.seed }}) to Library</label>
+          <input type="text" name="name" id="save_seed_name" value="{{ job.dataset_name }}" required class="input-field !py-1.5" />
+        </div>
+        <div class="flex-1">
+          <label class="label-text" for="save_seed_desc">Notes (Optional)</label>
+          <input type="text" name="description" id="save_seed_desc" placeholder="e.g. Practice dataset seed" class="input-field !py-1.5" />
+        </div>
+        <button type="submit" class="btn-secondary shrink-0">Save Seed to Library</button>
+      </form>
+    {% endif %}
   </section>
 
   <!-- Progress Bar -->
   <section class="card p-6 space-y-3" id="progress-section">
     <div class="flex items-center justify-between text-sm">
-      <span class="font-medium text-slate-700">Generation Progress</span>
-      <span id="progress-text" class="font-semibold text-slate-900">
+      <span class="font-medium text-slate-700 dark:text-slate-300">Generation Progress</span>
+      <span id="progress-text" class="font-semibold text-slate-900 dark:text-white">
         {{ job.processed_rows }} / {{ job.total_rows }} rows ({{ job.progress_percentage }}%)
       </span>
     </div>
-    <div class="h-3 w-full rounded-full bg-slate-200 overflow-hidden">
+    <div class="h-3 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
       <div id="progress-bar" class="h-full bg-indigo-600 transition-all duration-300" style="width: {{ job.progress_percentage }}%"></div>
     </div>
     {% if job.status == 'queued' %}
-      <p class="text-xs text-amber-700">
-        Job is queued. Make sure the background worker is running: <code>python manage.py run_generation_worker</code>
+      <p class="text-xs {% if worker_status.status == 'online' %}text-indigo-700 dark:text-indigo-300{% else %}text-amber-700 dark:text-amber-300{% endif %}">
+        Worker Status: <strong>{{ worker_status.label }}</strong> &mdash; {{ worker_status.detail }}
       </p>
     {% endif %}
     {% if job.error_message %}
-      <div class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+      <div class="rounded-lg border border-red-200 dark:border-red-800/70 bg-red-50 dark:bg-red-950/60 p-3 text-sm text-red-800 dark:text-red-200">
         {{ job.error_message }}
       </div>
     {% endif %}
   </section>
 
   {% if export_notes %}
-    <section class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 space-y-1">
+    <section class="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/50 p-4 text-sm text-amber-900 dark:text-amber-200 space-y-1">
       <p class="font-semibold">Export Notes</p>
       {% for note in export_notes %}
         <p>{{ note }}</p>
@@ -93,17 +121,17 @@
   <!-- Planned Schema & Relationships -->
   <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
     <section class="card p-6 space-y-3">
-      <h2 class="text-base font-semibold text-slate-900">Schema Summary</h2>
+      <h2 class="text-base font-semibold text-slate-900 dark:text-white">Schema Summary</h2>
       {% for t in tables %}
-        <div class="border-t border-slate-100 pt-3 first:border-t-0 first:pt-0">
-          <div class="flex justify-between text-sm font-semibold text-slate-800">
+        <div class="border-t border-slate-100 dark:border-slate-800 pt-3 first:border-t-0 first:pt-0">
+          <div class="flex justify-between text-sm font-semibold text-slate-800 dark:text-slate-200">
             <span>{{ t.name }}</span>
-            <span class="text-slate-500">{{ t.row_count }} target rows</span>
+            <span class="text-slate-500 dark:text-slate-400">{{ t.row_count }} target rows</span>
           </div>
           <div class="mt-1.5 flex flex-wrap gap-1.5">
             {% for col in t.columns %}
-              <span class="inline-flex items-center rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
-                {{ col.name }} <span class="ml-1 text-slate-400">({{ col.type }})</span>
+              <span class="inline-flex items-center rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs text-slate-700 dark:text-slate-300">
+                {{ col.name }} <span class="ml-1 text-slate-400 dark:text-slate-500">({{ col.type }})</span>
               </span>
             {% endfor %}
           </div>
@@ -113,26 +141,26 @@
 
     <section class="card p-6 space-y-4">
       <div>
-        <h2 class="text-base font-semibold text-slate-900">Relationships</h2>
+        <h2 class="text-base font-semibold text-slate-900 dark:text-white">Relationships</h2>
         {% if relationships %}
-          <ul class="mt-2 space-y-1 text-xs text-slate-700">
+          <ul class="mt-2 space-y-1 text-xs text-slate-700 dark:text-slate-300">
             {% for rel in relationships %}
               <li><code>{{ rel }}</code></li>
             {% endfor %}
           </ul>
         {% else %}
-          <p class="mt-1 text-xs text-slate-500">Single-table dataset (no foreign keys).</p>
+          <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Single-table dataset (no foreign keys).</p>
         {% endif %}
       </div>
 
       {% if quality_items %}
-        <div class="border-t border-slate-100 pt-3">
-          <h2 class="text-base font-semibold text-slate-900">Data Quality Modifications</h2>
+        <div class="border-t border-slate-100 dark:border-slate-800 pt-3">
+          <h2 class="text-base font-semibold text-slate-900 dark:text-white">Data Quality Modifications</h2>
           <dl class="mt-2 grid grid-cols-2 gap-2 text-xs">
             {% for label, count in quality_items %}
-              <div class="flex justify-between bg-slate-50 px-2.5 py-1.5 rounded">
-                <dt class="text-slate-600">{{ label }}</dt>
-                <dd class="font-semibold text-slate-900">{{ count }}</dd>
+              <div class="flex justify-between bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 rounded">
+                <dt class="text-slate-600 dark:text-slate-300">{{ label }}</dt>
+                <dd class="font-semibold text-slate-900 dark:text-white">{{ count }}</dd>
               </div>
             {% endfor %}
           </dl>
@@ -145,30 +173,30 @@
   {% if preview_tables %}
     <section class="card p-6 space-y-6">
       <div>
-        <h2 class="text-lg font-semibold text-slate-900">Generated Data Preview</h2>
-        <p class="text-xs text-slate-500">Showing up to the first 100 rows per table without loading the full file into browser memory.</p>
+        <h2 class="text-lg font-semibold text-slate-900 dark:text-white">Generated Data Preview</h2>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Showing up to the first 100 rows per table without loading the full file into browser memory.</p>
       </div>
 
       {% for tname, pdata in preview_tables.items %}
         <div class="space-y-2">
           <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-slate-800">{{ tname }}</h3>
-            <span class="text-xs text-slate-500">Actual generated rows: {{ pdata.actual_row_count }}</span>
+            <h3 class="text-sm font-semibold text-slate-800 dark:text-slate-200">{{ tname }}</h3>
+            <span class="text-xs text-slate-500 dark:text-slate-400">Actual generated rows: {{ pdata.actual_row_count }}</span>
           </div>
-          <div class="overflow-x-auto max-h-96 border border-slate-200 rounded-lg">
+          <div class="overflow-x-auto max-h-96 border border-slate-200 dark:border-slate-700 rounded-lg">
             <table class="min-w-full text-left text-xs">
-              <thead class="bg-slate-100 sticky top-0">
+              <thead class="bg-slate-100 dark:bg-slate-800 sticky top-0">
                 <tr>
                   {% for cname in pdata.columns %}
-                    <th class="px-3 py-2 font-semibold text-slate-700 whitespace-nowrap">{{ cname }}</th>
+                    <th class="px-3 py-2 font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">{{ cname }}</th>
                   {% endfor %}
                 </tr>
               </thead>
-              <tbody class="divide-y divide-slate-100 bg-white">
+              <tbody class="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
                 {% for row in pdata.rows %}
                   <tr>
                     {% for cname in pdata.columns %}
-                      <td class="px-3 py-1.5 text-slate-700 whitespace-nowrap">
+                      <td class="px-3 py-1.5 text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {% for k, v in row.items %}{% if k == cname %}{{ v|default_if_none:"" }}{% endif %}{% endfor %}
                       </td>
                     {% endfor %}

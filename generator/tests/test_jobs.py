@@ -3,11 +3,14 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.management import call_command
+from django.http import Http404
 from django.test import TestCase
 from django.urls import reverse
 
 from generator.models import GenerationJob
 from generator.services.schema import build_smart_schema
+from generator.services.worker_health import get_worker_status, recover_interrupted_jobs
+from generator.views import _safe_media_path
 
 
 class JobLifecycleTests(TestCase):
@@ -53,3 +56,42 @@ class JobLifecycleTests(TestCase):
         self.assertEqual(resp.status_code, 302)
         job.refresh_from_db()
         self.assertEqual(job.status, "cancelled")
+
+    def test_cannot_delete_running_job_and_interrupted_recovery(self):
+        cfg = build_smart_schema("students", "Running Test", row_count=50, column_count=4)
+        job = GenerationJob.objects.create(
+            dataset_name="Running Test",
+            mode="smart",
+            configuration=cfg,
+            seed=303,
+            status="running",
+            total_rows=50,
+            table_count=1,
+            column_count=4,
+            output_format="csv",
+        )
+        resp = self.client.post(reverse("generator:job_delete", args=[job.id]))
+        self.assertEqual(resp.status_code, 302)
+        job.refresh_from_db()
+        # Still exists and cancellation was requested instead of destructive delete
+        self.assertTrue(job.cancel_requested)
+
+        # Simulate recovery after crash when cancel_requested is False
+        job.cancel_requested = False
+        job.save(update_fields=["cancel_requested"])
+        stats = recover_interrupted_jobs()
+        self.assertEqual(stats["requeued"], 1)
+        job.refresh_from_db()
+        self.assertEqual(job.status, "queued")
+
+    def test_path_traversal_rejected(self):
+        with self.assertRaises(Http404):
+            _safe_media_path("../db.sqlite3")
+        with self.assertRaises(Http404):
+            _safe_media_path("../../manage.py")
+
+    def test_worker_status_endpoint(self):
+        status = get_worker_status()
+        self.assertIn(status["status"], ("online", "starting", "offline", "error"))
+        resp = self.client.get(reverse("generator:worker_status_api"))
+        self.assertEqual(resp.status_code, 200)

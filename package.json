@@ -2,12 +2,13 @@
   "name": "dataforge-ui",
   "version": "1.0.0",
   "private": true,
-  "description": "Minimal Tailwind CSS build configuration for DataForge",
+  "description": "Minimal Tailwind CSS v4 build configuration for DataForge",
   "scripts": {
     "build:css": "tailwindcss -i ./generator/static/css/input.css -o ./generator/static/css/output.css --minify",
     "watch:css": "tailwindcss -i ./generator/static/css/input.css -o ./generator/static/css/output.css --watch"
   },
   "devDependencies": {
-    "tailwindcss": "^3.4.0"
+    "@tailwindcss/cli": "^4.0.0",
+    "tailwindcss": "^4.0.0"
   }
 }

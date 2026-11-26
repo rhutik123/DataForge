@@ -8,96 +8,44 @@ DataForge is a general-purpose synthetic dataset and relational database generat
 
 ## Key Features
 
+- **One-Click Windows Startup & Background Worker**: Double-click `start_dataforge.bat` — it runs migrations, starts the hidden background generation worker, launches the Django web server, and opens your browser automatically.
+- **Light & Dark Mode**: Header theme toggle with OS preference detection and persistent `localStorage` state (no flash on reload).
+- **Seed Library**: Save named random seeds in SQLite, search/edit/copy/delete seeds, save seeds directly from completed jobs, and select saved seeds on every generation page.
 - **Three Generation Approaches**:
   - **Smart Generation**: Pick a domain template, specify exact row and column counts, preview and edit the suggested schema, and generate.
   - **Guided Custom Builder**: Load a domain template and add, remove, rename, reorder, and configure columns.
   - **Manual Schema Builder**: Build schemas completely from scratch with full control over types, ranges, distributions, nullability, and uniqueness.
-- **Diverse Domain Templates**: 12+ extensible templates covering Education, Business & Commerce, Technology, Science & Research, Agriculture, Healthcare, Transportation, and Surveys.
-- **Relational Dataset Projects**: Generate multi-table schemas with Primary Keys and Foreign Keys (`1-to-1`, `1-to-Many`, `Many-to-Many` junction tables) while preserving referential integrity.
-- **Extend Existing CSV**: Upload an existing CSV, inspect its columns and sample rows, confirm an ID column, and generate connected tables referencing those actual IDs.
-- **Data Quality & Error Injection**: Independently configure missing values, duplicate rows, numeric outliers, inconsistent casing, unexpected whitespace, invalid emails, and optional broken foreign keys.
-- **Multi-Million-Row Scalability**: Uses Python generators, batch processing, streaming file writers, and a separate Django management-command background worker (`run_generation_worker`) so large datasets (1M+ to 10M rows) never load into RAM or browser memory.
-- **Multiple Export Formats + Data Dictionary**: CSV (single file or multi-table ZIP), Excel XLSX (write-only mode with automatic worksheet splitting at the 1,048,576-row limit), streaming JSON, JSONL, SQLite (with actual `PRIMARY KEY` and `FOREIGN KEY` constraints), plus a CSV Data Dictionary.
-- **Reproducibility**: Automatic random seed per job with one-click **Recreate (Same Seed)** or **New Seed**.
+- **Relational Dataset Projects**: Generate multi-table schemas with Primary Keys and Foreign Keys (`1-to-1`, `1-to-Many`, `Many-to-Many`) using O(1) compact ID descriptors or disk-backed SQLite FK lookups.
+- **Extend Existing CSV**: Upload an existing CSV (up to 25 MB), inspect its columns and sample rows, confirm an ID column, and generate connected tables referencing those actual IDs.
+- **Data Quality & Error Injection**: Inject missing values, business duplicate rows (preserving requested row counts and unique PKs), numeric outliers, inconsistent casing, unexpected whitespace, invalid emails, and optional broken foreign keys.
+- **Multi-Million-Row Scalability**: Uses Python generators, batch processing, and streaming file writers so large datasets (1M+ to 10M rows) never load into RAM or browser memory.
+- **Multiple Export Formats + Data Dictionary**: CSV (single file or multi-table ZIP), Excel XLSX (write-only mode with automatic worksheet splitting at 1,048,576 rows), incremental JSON, JSONL, SQLite (with `PRIMARY KEY`, `FOREIGN KEY`, `NOT NULL`, and `PRAGMA foreign_key_check`), plus a CSV Data Dictionary.
 
 ---
 
-## Technology Stack
+## Quick Start (Windows)
 
-- **Backend**: Python 3, Django, Django ORM, SQLite
-- **Frontend**: Django Templates, HTML, Tailwind CSS (standalone CLI via `pytailwindcss`), Vanilla JavaScript
-- **Generation & Export**: Python Standard Library (`random`, `csv`, `json`, `sqlite3`, `uuid`, `zipfile`), `Faker`, `OpenPyXL`
+### First-Time Setup
+Double-click **`setup_dataforge.bat`** (creates `.venv`, installs dependencies, compiles Tailwind CSS v4, creates `logs/` and `media/`, and runs database migrations).
 
----
+### Normal Startup (One Click)
+Double-click **`start_dataforge.bat`**.
+- Runs `launch_dataforge.py`
+- Starts the background generation worker silently (no second terminal window)
+- Starts the Django web server (`http://127.0.0.1:8000/`)
+- Opens DataForge in your default browser
 
-## Installation & Setup (Windows)
-
-1. **Clone the repository and enter the project directory**:
-   ```powershell
-   cd dataforge
-   ```
-
-2. **Create and activate a virtual environment**:
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   ```
-
-3. **Install Python dependencies**:
-   ```powershell
-   pip install -r requirements.txt
-   ```
-
-4. **Configure environment variables (optional)**:
-   Copy `.env.example` to `.env` and adjust settings if needed:
-   ```powershell
-   copy .env.example .env
-   ```
-
-5. **Compile Tailwind CSS**:
-   ```powershell
-   .\.venv\Scripts\tailwindcss.exe -i .\generator\static\css\input.css -o .\generator\static\css\output.css --minify
-   ```
-   *(If you prefer Node/npm, `package.json` also provides `npm run build:css`.)*
-
-6. **Run database migrations**:
-   ```powershell
-   python manage.py migrate
-   ```
+### Closing DataForge
+Double-click **`stop_dataforge.bat`** (or press `Ctrl+C` in the launcher window) to gracefully stop the web server and background worker, cancel any active batch cleanly, and remove PID files.
 
 ---
 
-## Running DataForge on Windows
+## Seed Library & Reproducibility
 
-DataForge uses two processes: the Django web server and the background generation worker.
-
-### Option A: One-click Windows launcher
-Double-click `start_dataforge.bat` or run:
-```powershell
-.\start_dataforge.bat
-```
-
-### Option B: Start manually in two separate terminals
-**Terminal 1 (Web Server):**
-```powershell
-.\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
-```
-
-**Terminal 2 (Generation Worker):**
-```powershell
-.\.venv\Scripts\python.exe manage.py run_generation_worker
-```
-
-Open `http://127.0.0.1:8000/` in your browser.
-
----
-
-## Example Workflow
-
-1. Open the **Dashboard** and click **Generate Dataset** (or **Create Related Dataset Project**).
-2. Select **Students & Academic Records**, set **10,000** rows and **12** columns, and click **Preview Suggested Schema**.
-3. Review or rename any column and click **Confirm Schema & Generate Dataset**.
-4. Watch live progress on the Job Detail page, inspect the 100-row preview, and download the dataset or its Data Dictionary.
+- Visit **Seeds** in the navigation bar (`/seeds/`) to save, search, edit, copy, or delete named seeds.
+- On any Job Detail page, click **Save Seed to Library** to store that run's seed with notes.
+- Every generation page (**Smart Generate**, **Custom Builder**, **Relational**, **Extend CSV**) lets you auto-generate a fresh seed, type a seed manually, or pick a saved seed from the Seed Library.
+- *Note*: Using the same seed with the exact same schema, configuration, and compatible DataForge generator version reproduces the same dataset.
 
 ---
 
@@ -109,16 +57,15 @@ Open `http://127.0.0.1:8000/` in your browser.
 | **Excel (XLSX)** | `.xlsx` | Multi-sheet `.xlsx` | Write-only mode; auto-splits at 1,048,576 rows/sheet |
 | **JSON** | `.json` array | `.json` object of named tables | Written incrementally |
 | **JSONL** | `.jsonl` | `.zip` of `.jsonl` files | One JSON record per line |
-| **SQLite** | `.sqlite3` | `.sqlite3` with PKs & FKs | Uses transactions and `executemany` |
+| **SQLite** | `.sqlite3` | `.sqlite3` with PKs, FKs & NOT NULL | Verified with `PRAGMA foreign_key_check` |
 
 ---
 
-## Large Dataset Generation
+## Worker Health & Troubleshooting
 
-- Jobs are queued in SQLite and processed one at a time by `python manage.py run_generation_worker`.
-- Rows are generated in configurable batches (`DATAFORGE_DEFAULT_BATCH_SIZE`, default `25,000`, automatically scaled for wide tables) and streamed directly to disk.
-- A safety limit (`DATAFORGE_MAX_ROWS_PER_JOB`, default `10,000,000`) prevents accidental resource exhaustion.
-- Browser previews only store and render up to the first 100 rows per table.
+- The Dashboard displays the live **Generation Worker** status (`Online / Ready`, `Starting`, `Offline`, or `Error`).
+- Worker logs are written to `logs/worker.log`.
+- If the worker crashes unexpectedly, `launch_dataforge.py` restarts it safely (up to 3 times per minute), and any interrupted `running` jobs are automatically recovered on startup without staying stuck.
 
 ---
 
@@ -128,16 +75,18 @@ Open `http://127.0.0.1:8000/` in your browser.
 .\.venv\Scripts\python.exe manage.py test generator.tests -v 2
 ```
 
+*(Tailwind CSS v4 build command: `.\.venv\Scripts\tailwindcss.exe -i .\generator\static\css\input.css -o .\generator\static\css\output.css --minify`)*
+
 ---
 
-## Known Limitations (v1.0)
+## Known Limitations (v1.1)
 
-- **Extend Existing Dataset**: Initial release supports `.csv` uploads up to 25 MB (`DATAFORGE_MAX_UPLOAD_MB`).
-- **Single Worker**: `run_generation_worker` processes one large job at a time by design to keep local CPU/RAM/disk usage predictable.
-- **Parquet**: Not included in v1.0 to avoid heavy native dependencies; CSV, XLSX, JSON, JSONL, and SQLite are supported out of the box.
+- **Extend Existing Dataset**: Supports `.csv` uploads up to 25 MB (`DATAFORGE_MAX_UPLOAD_MB`).
+- **Single Worker**: `run_generation_worker` processes one queued job at a time to keep local CPU/RAM/disk usage predictable.
+- **Parquet**: Not included in v1.1 to avoid heavy native dependencies.
 
 ---
 
 ## License
 
-This project is licensed under the **MIT License** (see [LICENSE](LICENSE)) so learners, educators, and developers can freely use, modify, and distribute DataForge.
+Licensed under the **MIT License** (see [LICENSE](LICENSE)).

@@ -102,6 +102,24 @@ class ExportFormatTests(TestCase):
             conn = sqlite3.connect(sout)
             cnt = conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
             fk_list = conn.execute("PRAGMA foreign_key_list('orders')").fetchall()
+            fk_check = conn.execute("PRAGMA foreign_key_check;").fetchall()
             conn.close()
             self.assertEqual(cnt, 3)
             self.assertEqual(len(fk_list), 1)
+            self.assertEqual(len(fk_check), 0)
+
+    def test_sqlite_rejects_corrupt_keys_unless_explicitly_allowed(self):
+        from generator.services.validation import SchemaValidationError, validate_configuration
+
+        cfg = {
+            "dataset_name": "Bad SQLite",
+            "output_format": "sqlite",
+            "tables": self.tables,
+            "quality": {"broken_fk_pct": 5.0},
+        }
+        with self.assertRaises(SchemaValidationError):
+            validate_configuration(cfg)
+
+        cfg["quality"]["sqlite_skip_constraints"] = True
+        validated = validate_configuration(cfg)
+        self.assertTrue(validated["quality"]["sqlite_skip_constraints"])

@@ -179,9 +179,10 @@ def _generate_cell_value(
     tracker: QualityTracker,
     row_so_far: dict[str, Any],
 ) -> Any:
-    # Nullable check (only for non-PK, non-FK unless configured)
-    if col.get("nullable") and not col.get("is_primary_key"):
-        if rng.random() < 0.05:
+    # Only inject column-level nulls if explicitly configured via null_pct
+    col_null_pct = float(col.get("null_pct", 0.0) or 0.0)
+    if col_null_pct > 0 and col.get("nullable") and not col.get("is_primary_key"):
+        if rng.random() * 100.0 < col_null_pct:
             return None
 
     # Check declarative correlation rule first
@@ -281,6 +282,7 @@ def generate_table_batches(
     quality_cfg: dict[str, Any],
     tracker: QualityTracker,
     collect_fk_columns: set[str] | None = None,
+    sqlite_strict: bool = False,
 ) -> Iterator[list[dict[str, Any]]]:
     """
     Yield batches of generated row dicts for a single table.
@@ -290,24 +292,29 @@ def generate_table_batches(
     columns = table_cfg["columns"]
     pools = _build_faker_pools(columns, faker)
     broken_fk_pct = float(quality_cfg.get("broken_fk_pct", 0.0) or 0.0)
-    collect_fk_columns = collect_fk_columns or set()
-    collected_fk_vals: dict[str, list[Any]] = {c: [] for c in collect_fk_columns}
+    collect_fk_columns = set(collect_fk_columns or set())
 
-    # Register predictable unique_ids immediately so child tables can reference them in O(1) memory
+    # Register predictable unique_ids immediately in O(1) memory; use disk-backed SQLite for others
+    disk_fk_cols: set[str] = set()
     for col in columns:
-        if col["name"] in collect_fk_columns and col["type"] == "unique_id":
-            fk_provider.register_predictable_unique_id(
-                table_cfg["name"],
-                col["name"],
-                col.get("prefix", "ID-"),
-                total_rows,
-            )
-            collected_fk_vals.pop(col["name"], None)
+        if col["name"] in collect_fk_columns:
+            if col["type"] == "unique_id":
+                fk_provider.register_predictable_unique_id(
+                    table_cfg["name"],
+                    col["name"],
+                    col.get("prefix", "ID-"),
+                    total_rows,
+                )
+            else:
+                fk_provider.create_disk_source(table_cfg["name"], col["name"])
+                disk_fk_cols.add(col["name"])
 
     generated = 0
     while generated < total_rows:
         current_batch_size = min(batch_size, total_rows - generated)
         batch: list[dict[str, Any]] = []
+        batch_fk_vals: dict[str, list[Any]] = {c: [] for c in disk_fk_cols}
+
         for offset in range(current_batch_size):
             row_idx = generated + offset
             row: dict[str, Any] = {}
@@ -324,13 +331,21 @@ def generate_table_batches(
                     row_so_far=row,
                 )
                 row[col["name"]] = val
-                if col["name"] in collected_fk_vals and val is not None:
-                    collected_fk_vals[col["name"]].append(val)
+                if col["name"] in batch_fk_vals and val is not None:
+                    batch_fk_vals[col["name"]].append(val)
             batch.append(row)
 
-        batch = apply_quality_to_batch(batch, columns, quality_cfg, rng, tracker)
+        for cname, vals in batch_fk_vals.items():
+            if vals:
+                fk_provider.append_disk_values(table_cfg["name"], cname, vals)
+
+        batch = apply_quality_to_batch(
+            batch,
+            columns,
+            quality_cfg,
+            rng,
+            tracker,
+            sqlite_strict=sqlite_strict,
+        )
         generated += current_batch_size
         yield batch
-
-    for cname, vals in collected_fk_vals.items():
-        fk_provider.register_values(table_cfg["name"], cname, vals)

@@ -73,6 +73,7 @@ class GenerationJob(models.Model):
     file_path = models.CharField(max_length=500, blank=True)
     file_size_bytes = models.BigIntegerField(default=0)
     data_dictionary_path = models.CharField(max_length=500, blank=True)
+    uploaded_file_path = models.CharField(max_length=500, blank=True)
     preview_json = models.JSONField(default=dict, blank=True)
     quality_summary = models.JSONField(default=dict, blank=True)
     error_message = models.TextField(blank=True)
@@ -99,3 +100,28 @@ class GenerationJob(models.Model):
                 return f"{size:.1f} {unit}" if unit != "B" else f"{size} B"
             size /= 1024.0
         return f"{self.file_size_bytes} B"
+
+
+class SavedSeed(models.Model):
+    """Named, reusable random seeds stored in SQLite for dataset reproducibility."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=200)
+    seed_value = models.BigIntegerField(unique=True)
+    description = models.TextField(blank=True)
+    source_dataset_name = models.CharField(max_length=200, blank=True)
+    source_job = models.ForeignKey(
+        GenerationJob,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="saved_seeds",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.seed_value})"

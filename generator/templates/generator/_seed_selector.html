@@ -1,0 +1,55 @@
+<div class="space-y-1.5" data-seed-widget>
+  <label class="label-text" for="{{ input_id|default:'seed_input' }}">Random Seed</label>
+  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+    <select id="{{ select_id|default:'seed_library_select' }}" class="input-field seed-library-select">
+      <option value="__auto__">Auto-generate fresh seed</option>
+      <option value="__manual__" {% if seed_value %}selected{% endif %}>Enter seed manually</option>
+      {% if saved_seeds %}
+        <optgroup label="Saved Seed Library">
+          {% for s in saved_seeds %}
+            <option value="{{ s.seed_value }}" {% if seed_value|stringformat:"s" == s.seed_value|stringformat:"s" %}selected{% endif %}>
+              {{ s.name }} ({{ s.seed_value }})
+            </option>
+          {% endfor %}
+        </optgroup>
+      {% endif %}
+    </select>
+    <input
+      type="number"
+      name="{{ input_name|default:'seed' }}"
+      id="{{ input_id|default:'seed_input' }}"
+      value="{{ seed_value|default:'' }}"
+      placeholder="Auto (leave blank)"
+      class="input-field seed-value-input"
+    />
+  </div>
+</div>
+<script>
+  (function () {
+    document.querySelectorAll("[data-seed-widget]").forEach((widget) => {
+      if (widget.dataset.bound) return;
+      widget.dataset.bound = "1";
+      const sel = widget.querySelector(".seed-library-select");
+      const inp = widget.querySelector(".seed-value-input");
+      if (!sel || !inp) return;
+      sel.addEventListener("change", () => {
+        if (sel.value === "__auto__") {
+          inp.value = "";
+        } else if (sel.value === "__manual__") {
+          inp.focus();
+        } else {
+          inp.value = sel.value;
+        }
+        inp.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      inp.addEventListener("input", () => {
+        if (!inp.value.trim()) {
+          sel.value = "__auto__";
+        } else {
+          const match = Array.from(sel.options).find((o) => o.value === inp.value.trim());
+          sel.value = match ? match.value : "__manual__";
+        }
+      });
+    });
+  })();
+</script>

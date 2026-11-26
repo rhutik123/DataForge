@@ -1,24 +1,44 @@
 """
 Memory-efficient foreign key reference provider for relational datasets
 and extended CSV datasets.
+
+- Predictable sequential IDs (unique_id) use an O(1) descriptor (prefix, count, width).
+- Arbitrary ID sets (UUIDs, emails, uploaded CSVs) use a disk-backed temporary
+  SQLite lookup table so millions of IDs are never held in Python RAM.
 """
 
 import csv
 import random
+import sqlite3
+import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 
 class ForeignKeyProvider:
-    """
-    Provides valid parent primary-key values for foreign key columns without
-    loading millions of keys into memory when predictable IDs are used.
-    """
+    """Provides valid parent primary-key values with O(1) RAM overhead."""
 
-    def __init__(self) -> None:
-        # table_name -> {"mode": "prefix", "prefix": str, "count": int, "width": int}
-        # or {"mode": "list", "values": list[Any]}
+    def __init__(self, work_dir: Path | None = None) -> None:
+        self._work_dir = work_dir
         self._sources: dict[tuple[str, str], dict[str, Any]] = {}
+        self._db_path: Path | None = None
+        self._conn: sqlite3.Connection | None = None
+        self._table_counter = 0
+
+    def _ensure_db(self) -> sqlite3.Connection:
+        if self._conn is None:
+            if self._work_dir is not None:
+                self._work_dir.mkdir(parents=True, exist_ok=True)
+                self._db_path = self._work_dir / "_fk_lookup.sqlite3"
+            else:
+                fd, tmp = tempfile.mkstemp(prefix="df_fk_", suffix=".sqlite3")
+                import os
+                os.close(fd)
+                self._db_path = Path(tmp)
+            self._conn = sqlite3.connect(self._db_path)
+            self._conn.execute("PRAGMA synchronous = OFF;")
+            self._conn.execute("PRAGMA journal_mode = MEMORY;")
+        return self._conn
 
     def register_predictable_unique_id(
         self,
@@ -35,36 +55,74 @@ class ForeignKeyProvider:
             "width": width,
         }
 
+    def create_disk_source(self, table_name: str, column_name: str) -> str:
+        conn = self._ensure_db()
+        self._table_counter += 1
+        lookup_tbl = f"fk_src_{self._table_counter}"
+        conn.execute(
+            f'CREATE TABLE "{lookup_tbl}" (seq INTEGER PRIMARY KEY AUTOINCREMENT, val TEXT NOT NULL);'
+        )
+        self._sources[(table_name, column_name)] = {
+            "mode": "sqlite",
+            "lookup_table": lookup_tbl,
+            "count": 0,
+        }
+        return lookup_tbl
+
+    def append_disk_values(
+        self,
+        table_name: str,
+        column_name: str,
+        values: Iterable[Any],
+    ) -> int:
+        src = self._sources[(table_name, column_name)]
+        lookup_tbl = src["lookup_table"]
+        conn = self._ensure_db()
+        rows = [(str(v),) for v in values if v not in (None, "")]
+        if rows:
+            with conn:
+                conn.executemany(
+                    f'INSERT INTO "{lookup_tbl}" (val) VALUES (?);',
+                    rows,
+                )
+            src["count"] += len(rows)
+        return src["count"]
+
     def register_values(
         self,
         table_name: str,
         column_name: str,
         values: list[Any],
     ) -> None:
-        self._sources[(table_name, column_name)] = {
-            "mode": "list",
-            "values": values,
-        }
+        self.create_disk_source(table_name, column_name)
+        self.append_disk_values(table_name, column_name, values)
 
     def register_from_csv(
         self,
         table_name: str,
         column_name: str,
         csv_path: Path,
-    ) -> list[Any]:
-        values: list[Any] = []
+        batch_size: int = 10_000,
+    ) -> int:
+        self.create_disk_source(table_name, column_name)
+        buf: list[str] = []
+        total = 0
         with open(csv_path, "r", encoding="utf-8-sig", newline="") as f:
             reader = csv.DictReader(f)
             for row in reader:
                 val = row.get(column_name)
                 if val not in (None, ""):
-                    values.append(val)
-        if not values:
+                    buf.append(str(val))
+                    if len(buf) >= batch_size:
+                        total = self.append_disk_values(table_name, column_name, buf)
+                        buf.clear()
+            if buf:
+                total = self.append_disk_values(table_name, column_name, buf)
+        if total == 0:
             raise ValueError(
                 f"No non-empty values found in column '{column_name}' of uploaded CSV."
             )
-        self.register_values(table_name, column_name, values)
-        return values
+        return total
 
     def has_source(self, table_name: str, column_name: str) -> bool:
         return (table_name, column_name) in self._sources
@@ -89,5 +147,26 @@ class ForeignKeyProvider:
             idx = rng.randint(1, src["count"])
             return f"{src['prefix']}{idx:0{src['width']}d}"
 
-        values = src["values"]
-        return values[rng.randrange(len(values))]
+        if src["count"] <= 0:
+            raise ValueError(f"Foreign key source '{table_name}.{column_name}' is empty.")
+
+        seq_id = rng.randint(1, src["count"])
+        row = self._conn.execute(
+            f'SELECT val FROM "{src["lookup_table"]}" WHERE seq = ?;',
+            (seq_id,),
+        ).fetchone()
+        return row[0] if row else None
+
+    def close(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
+        if self._db_path is not None and self._db_path.exists():
+            try:
+                self._db_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+            self._db_path = None

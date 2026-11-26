@@ -8,12 +8,12 @@ from typing import Any
 
 from django.conf import settings
 from django.contrib import messages
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.http import FileResponse, Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_POST
 
-from .models import GenerationJob, SavedConfiguration
+from .models import GenerationJob, SavedConfiguration, SavedSeed
 from .services.schema import (
     RELATIONAL_PRESETS,
     TEMPLATE_REGISTRY,
@@ -30,6 +30,7 @@ from .services.validation import (
     validate_configuration,
     validate_identifier,
 )
+from .services.worker_health import get_worker_status
 
 
 def _new_random_seed() -> int:
@@ -40,6 +41,7 @@ def _create_job_from_config(
     config: dict[str, Any],
     mode: str,
     saved_config: SavedConfiguration | None = None,
+    uploaded_file_path: str = "",
 ) -> GenerationJob:
     validated = validate_configuration(config)
     has_space, free_mb = check_disk_space()
@@ -65,6 +67,7 @@ def _create_job_from_config(
         table_count=len(tables),
         column_count=total_cols,
         output_format=validated["output_format"],
+        uploaded_file_path=uploaded_file_path,
     )
 
 
@@ -73,7 +76,11 @@ def _safe_media_path(rel_path: str) -> Path:
         raise Http404("File not found.")
     media_root = Path(settings.MEDIA_ROOT).resolve()
     full_path = (media_root / rel_path).resolve()
-    if not str(full_path).startswith(str(media_root)) or not full_path.exists():
+    try:
+        full_path.relative_to(media_root)
+    except ValueError:
+        raise Http404("File not found.")
+    if not full_path.is_file():
         raise Http404("File not found.")
     return full_path
 
@@ -95,6 +102,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         "completed_count": completed_count,
         "active_count": active_count,
         "template_count": len(TEMPLATE_REGISTRY),
+        "worker_status": get_worker_status(),
     }
     return render(request, "generator/dashboard.html", context)
 
@@ -115,7 +123,7 @@ def smart_generate(request: HttpRequest) -> HttpResponse:
         "end_date": "",
         "locale": "en_US",
         "output_format": "csv",
-        "seed": "",
+        "seed": request.GET.get("seed", "").strip(),
     }
 
     if request.method == "POST":
@@ -174,6 +182,7 @@ def smart_generate(request: HttpRequest) -> HttpResponse:
         "output_formats": SUPPORTED_OUTPUT_FORMATS,
         "column_types": SUPPORTED_COLUMN_TYPES,
         "max_rows": settings.DATAFORGE_MAX_ROWS_PER_JOB,
+        "saved_seeds": SavedSeed.objects.all()[:50],
     }
     return render(request, "generator/smart_generate.html", context)
 
@@ -256,6 +265,8 @@ def custom_builder(request: HttpRequest) -> HttpResponse:
         "column_types": [t for t in SUPPORTED_COLUMN_TYPES if t != "foreign_key"],
         "distributions": SUPPORTED_DISTRIBUTIONS,
         "max_rows": settings.DATAFORGE_MAX_ROWS_PER_JOB,
+        "saved_seeds": SavedSeed.objects.all()[:50],
+        "prefill_seed": request.GET.get("seed", "").strip(),
     }
     return render(request, "generator/custom_builder.html", context)
 
@@ -323,6 +334,8 @@ def relational_project(request: HttpRequest) -> HttpResponse:
         "column_types": SUPPORTED_COLUMN_TYPES,
         "distributions": SUPPORTED_DISTRIBUTIONS,
         "max_rows": settings.DATAFORGE_MAX_ROWS_PER_JOB,
+        "saved_seeds": SavedSeed.objects.all()[:50],
+        "prefill_seed": request.GET.get("seed", "").strip(),
     }
     return render(request, "generator/relational_project.html", context)
 
@@ -481,10 +494,12 @@ def extend_dataset(request: HttpRequest) -> HttpResponse:
                     if isinstance(extra_cols, list) and extra_cols:
                         child_cols = extra_cols
 
+                raw_seed = request.POST.get("seed", "").strip()
                 config = {
                     "dataset_name": dataset_name,
                     "output_format": output_format,
                     "locale": "en_US",
+                    "seed": raw_seed or None,
                     "tables": [
                         {
                             "name": upload_info["table_name"],
@@ -501,7 +516,12 @@ def extend_dataset(request: HttpRequest) -> HttpResponse:
                         },
                     ],
                 }
-                job = _create_job_from_config(config, mode="extend")
+                job = _create_job_from_config(
+                    config,
+                    mode="extend",
+                    uploaded_file_path=upload_info["file_path"],
+                )
+                request.session.pop("extend_upload_info", None)
                 messages.success(request, f"Extended dataset job '{job.dataset_name}' queued.")
                 return redirect("generator:job_detail", job_id=job.id)
             except (ValueError, json.JSONDecodeError, SchemaValidationError) as exc:
@@ -511,6 +531,8 @@ def extend_dataset(request: HttpRequest) -> HttpResponse:
         "upload_info": upload_info,
         "max_upload_mb": max_mb,
         "output_formats": SUPPORTED_OUTPUT_FORMATS,
+        "saved_seeds": SavedSeed.objects.all()[:50],
+        "prefill_seed": request.GET.get("seed", "").strip(),
     }
     return render(request, "generator/extend_dataset.html", context)
 
@@ -542,6 +564,7 @@ def job_detail(request: HttpRequest, job_id: uuid.UUID) -> HttpResponse:
     export_notes = (job.preview_json or {}).get("export_notes", [])
     applied_counts = (job.quality_summary or {}).get("applied_counts", {})
     quality_items = [(k.replace("_", " ").title(), v) for k, v in applied_counts.items()]
+    existing_saved_seed = SavedSeed.objects.filter(seed_value=job.seed).first()
     context = {
         "job": job,
         "tables": tables,
@@ -549,6 +572,8 @@ def job_detail(request: HttpRequest, job_id: uuid.UUID) -> HttpResponse:
         "preview_tables": preview_tables,
         "export_notes": export_notes,
         "quality_items": quality_items,
+        "worker_status": get_worker_status(),
+        "existing_saved_seed": existing_saved_seed,
     }
     return render(request, "generator/job_detail.html", context)
 
@@ -566,8 +591,14 @@ def job_status_api(request: HttpRequest, job_id: uuid.UUID) -> JsonResponse:
             "error_message": job.error_message,
             "file_size": job.formatted_size,
             "is_terminal": job.is_terminal,
+            "worker_status": get_worker_status(),
         }
     )
+
+
+@require_GET
+def worker_status_api(request: HttpRequest) -> JsonResponse:
+    return JsonResponse(get_worker_status())
 
 
 @require_POST
@@ -589,6 +620,22 @@ def job_cancel(request: HttpRequest, job_id: uuid.UUID) -> HttpResponse:
 @require_POST
 def job_delete(request: HttpRequest, job_id: uuid.UUID) -> HttpResponse:
     job = get_object_or_404(GenerationJob, id=job_id)
+    if job.status in ("queued", "running"):
+        if job.status == "queued":
+            job.status = "cancelled"
+            job.cancel_requested = True
+            job.error_message = "Cancelled before deletion."
+            job.save(update_fields=["status", "cancel_requested", "error_message"])
+        else:
+            job.cancel_requested = True
+            job.save(update_fields=["cancel_requested"])
+            messages.error(
+                request,
+                "Cannot delete an active running job. Cancellation has been requested; "
+                "please wait until the job stops before deleting.",
+            )
+            return redirect("generator:job_detail", job_id=job.id)
+
     job_dir = settings.DATAFORGE_GENERATED_DIR / str(job.id)
     if job_dir.exists():
         shutil.rmtree(job_dir, ignore_errors=True)
@@ -660,3 +707,130 @@ def relational_preset_api(request: HttpRequest, preset_key: str) -> JsonResponse
     if preset_key not in RELATIONAL_PRESETS:
         return JsonResponse({"error": "Preset not found."}, status=404)
     return JsonResponse(RELATIONAL_PRESETS[preset_key])
+
+
+def _validate_seed_int(raw_val: Any) -> int:
+    try:
+        val = int(str(raw_val).strip())
+    except (TypeError, ValueError):
+        raise SchemaValidationError("Seed value must be a valid integer.")
+    if val < -(2**63) or val > (2**63 - 1):
+        raise SchemaValidationError("Seed value is out of 64-bit integer range.")
+    return val
+
+
+@require_GET
+def seed_library(request: HttpRequest) -> HttpResponse:
+    query = request.GET.get("q", "").strip()
+    seeds = SavedSeed.objects.all()
+    if query:
+        seeds = seeds.filter(
+            Q(name__icontains=query)
+            | Q(description__icontains=query)
+            | Q(source_dataset_name__icontains=query)
+            | Q(seed_value__icontains=query)
+        )
+    return render(
+        request,
+        "generator/seed_library.html",
+        {"seeds": seeds, "query": query},
+    )
+
+
+@require_POST
+def seed_create(request: HttpRequest) -> HttpResponse:
+    name = request.POST.get("name", "").strip()
+    raw_seed = request.POST.get("seed_value", "").strip()
+    description = request.POST.get("description", "").strip()
+
+    if not name:
+        messages.error(request, "Seed name is required.")
+        return redirect("generator:seed_library")
+
+    try:
+        seed_val = _validate_seed_int(raw_seed)
+    except SchemaValidationError as exc:
+        messages.error(request, str(exc))
+        return redirect("generator:seed_library")
+
+    existing = SavedSeed.objects.filter(seed_value=seed_val).first()
+    if existing:
+        messages.info(
+            request,
+            f"Seed {seed_val} is already saved in your library as '{existing.name}'.",
+        )
+        return redirect("generator:seed_library")
+
+    SavedSeed.objects.create(
+        name=name[:200],
+        seed_value=seed_val,
+        description=description,
+    )
+    messages.success(request, f"Saved seed '{name}' ({seed_val}) to Seed Library.")
+    return redirect("generator:seed_library")
+
+
+@require_POST
+def seed_edit(request: HttpRequest, seed_id: uuid.UUID) -> HttpResponse:
+    seed_obj = get_object_or_404(SavedSeed, id=seed_id)
+    name = request.POST.get("name", "").strip()
+    raw_seed = request.POST.get("seed_value", "").strip()
+    description = request.POST.get("description", "").strip()
+
+    if not name:
+        messages.error(request, "Seed name cannot be empty.")
+        return redirect("generator:seed_library")
+
+    try:
+        seed_val = _validate_seed_int(raw_seed)
+    except SchemaValidationError as exc:
+        messages.error(request, str(exc))
+        return redirect("generator:seed_library")
+
+    conflict = SavedSeed.objects.filter(seed_value=seed_val).exclude(id=seed_obj.id).first()
+    if conflict:
+        messages.error(
+            request,
+            f"Another entry ('{conflict.name}') already uses seed value {seed_val}.",
+        )
+        return redirect("generator:seed_library")
+
+    seed_obj.name = name[:200]
+    seed_obj.seed_value = seed_val
+    seed_obj.description = description
+    seed_obj.save()
+    messages.success(request, f"Updated seed '{seed_obj.name}'.")
+    return redirect("generator:seed_library")
+
+
+@require_POST
+def seed_delete(request: HttpRequest, seed_id: uuid.UUID) -> HttpResponse:
+    seed_obj = get_object_or_404(SavedSeed, id=seed_id)
+    name = seed_obj.name
+    seed_obj.delete()
+    messages.success(request, f"Removed seed '{name}' from Seed Library.")
+    return redirect("generator:seed_library")
+
+
+@require_POST
+def save_seed_from_job(request: HttpRequest, job_id: uuid.UUID) -> HttpResponse:
+    job = get_object_or_404(GenerationJob, id=job_id)
+    existing = SavedSeed.objects.filter(seed_value=job.seed).first()
+    if existing:
+        messages.info(
+            request,
+            f"Seed {job.seed} is already saved in your library as '{existing.name}'.",
+        )
+        return redirect("generator:job_detail", job_id=job.id)
+
+    name = request.POST.get("name", "").strip() or job.dataset_name
+    description = request.POST.get("description", "").strip()
+    SavedSeed.objects.create(
+        name=name[:200],
+        seed_value=job.seed,
+        description=description,
+        source_dataset_name=job.dataset_name,
+        source_job=job,
+    )
+    messages.success(request, f"Saved seed '{name}' ({job.seed}) to Seed Library.")
+    return redirect("generator:job_detail", job_id=job.id)

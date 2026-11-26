@@ -1,5 +1,12 @@
 from django.contrib import admin
-from .models import GenerationJob, SavedConfiguration
+from .models import GenerationJob, SavedConfiguration, SavedSeed
+
+
+@admin.register(SavedSeed)
+class SavedSeedAdmin(admin.ModelAdmin):
+    list_display = ("name", "seed_value", "source_dataset_name", "updated_at")
+    search_fields = ("name", "seed_value", "description", "source_dataset_name")
+    readonly_fields = ("id", "created_at", "updated_at")
 
 
 @admin.register(SavedConfiguration)

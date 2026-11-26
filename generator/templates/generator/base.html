@@ -5,43 +5,71 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% block title %}DataForge — Synthetic Data Generator{% endblock %}</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("dataforge-theme");
+        var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        if (saved === "dark" || (!saved && prefersDark)) {
+          document.documentElement.classList.add("dark");
+        } else {
+          document.documentElement.classList.remove("dark");
+        }
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="{% static 'css/output.css' %}" />
 </head>
-<body class="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-  <header class="border-b border-slate-200 bg-white sticky top-0 z-30">
+<body class="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-150">
+  <header class="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 sticky top-0 z-30">
     <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      <div class="flex h-16 items-center justify-between gap-4">
+      <div class="flex h-16 items-center justify-between gap-3">
         <a href="{% url 'generator:dashboard' %}" class="flex items-center gap-2.5 shrink-0">
           <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white font-bold text-base shadow-sm">
             DF
           </div>
           <div>
-            <span class="text-base font-bold tracking-tight text-slate-900">DataForge</span>
-            <span class="hidden sm:inline-block ml-2 text-xs text-slate-500 font-medium">Generate. Customize. Analyze.</span>
+            <span class="text-base font-bold tracking-tight text-slate-900 dark:text-white">DataForge</span>
+            <span class="hidden lg:inline-block ml-2 text-xs text-slate-500 dark:text-slate-400 font-medium">Generate. Customize. Analyze.</span>
           </div>
         </a>
 
-        <nav class="hidden md:flex items-center gap-1 whitespace-nowrap">
-          <a href="{% url 'generator:dashboard' %}" class="px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'dashboard' %}bg-indigo-50 text-indigo-700{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">Dashboard</a>
-          <a href="{% url 'generator:smart_generate' %}" class="px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'smart_generate' %}bg-indigo-50 text-indigo-700{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">Smart Generate</a>
-          <a href="{% url 'generator:custom_builder' %}" class="px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'custom_builder' %}bg-indigo-50 text-indigo-700{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">Custom Builder</a>
-          <a href="{% url 'generator:relational_project' %}" class="px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'relational_project' %}bg-indigo-50 text-indigo-700{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">Relational</a>
-          <a href="{% url 'generator:extend_dataset' %}" class="px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'extend_dataset' %}bg-indigo-50 text-indigo-700{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">Extend CSV</a>
-          <a href="{% url 'generator:job_history' %}" class="px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'job_history' or request.resolver_match.url_name == 'job_detail' %}bg-indigo-50 text-indigo-700{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">History</a>
+        <nav class="hidden lg:flex items-center gap-1 whitespace-nowrap" aria-label="Main navigation">
+          <a href="{% url 'generator:dashboard' %}" class="px-2.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'dashboard' %}bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white{% endif %}">Dashboard</a>
+          <a href="{% url 'generator:smart_generate' %}" class="px-2.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'smart_generate' %}bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white{% endif %}">Smart Generate</a>
+          <a href="{% url 'generator:custom_builder' %}" class="px-2.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'custom_builder' %}bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white{% endif %}">Custom Builder</a>
+          <a href="{% url 'generator:relational_project' %}" class="px-2.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'relational_project' %}bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white{% endif %}">Relational</a>
+          <a href="{% url 'generator:extend_dataset' %}" class="px-2.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'extend_dataset' %}bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white{% endif %}">Extend CSV</a>
+          <a href="{% url 'generator:seed_library' %}" class="px-2.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'seed_library' %}bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white{% endif %}">Seeds</a>
+          <a href="{% url 'generator:job_history' %}" class="px-2.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap {% if request.resolver_match.url_name == 'job_history' or request.resolver_match.url_name == 'job_detail' %}bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white{% endif %}">History</a>
         </nav>
 
-        <button id="mobile-menu-btn" type="button" class="md:hidden rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-100" aria-label="Toggle navigation">
-          <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
-        </button>
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            id="theme-toggle-btn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition cursor-pointer"
+            aria-label="Toggle light or dark theme"
+          >
+            <span id="theme-icon-sun" class="hidden dark:inline" aria-hidden="true">&#9728;</span>
+            <span id="theme-icon-moon" class="inline dark:hidden" aria-hidden="true">&#9790;</span>
+            <span id="theme-label" class="hidden sm:inline">Theme</span>
+          </button>
+
+          <button id="mobile-menu-btn" type="button" class="lg:hidden rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle navigation" aria-expanded="false">
+            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+        </div>
       </div>
 
-      <nav id="mobile-menu" class="hidden md:hidden pb-3 pt-1 border-t border-slate-100 space-y-1" aria-label="Mobile navigation">
-        <a href="{% url 'generator:dashboard' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100">Dashboard</a>
-        <a href="{% url 'generator:smart_generate' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100">Smart Generate</a>
-        <a href="{% url 'generator:custom_builder' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100">Custom Builder</a>
-        <a href="{% url 'generator:relational_project' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100">Relational</a>
-        <a href="{% url 'generator:extend_dataset' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100">Extend CSV</a>
-        <a href="{% url 'generator:job_history' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100">History</a>
+      <nav id="mobile-menu" class="hidden lg:hidden pb-3 pt-1 border-t border-slate-100 dark:border-slate-800 space-y-1" aria-label="Mobile navigation">
+        <a href="{% url 'generator:dashboard' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">Dashboard</a>
+        <a href="{% url 'generator:smart_generate' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">Smart Generate</a>
+        <a href="{% url 'generator:custom_builder' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">Custom Builder</a>
+        <a href="{% url 'generator:relational_project' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">Relational</a>
+        <a href="{% url 'generator:extend_dataset' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">Extend CSV</a>
+        <a href="{% url 'generator:seed_library' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">Seeds</a>
+        <a href="{% url 'generator:job_history' %}" class="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">History</a>
       </nav>
     </div>
   </header>
@@ -50,7 +78,7 @@
     {% if messages %}
       <div class="mb-6 space-y-2">
         {% for message in messages %}
-          <div class="rounded-lg border px-4 py-3 text-sm font-medium {% if message.tags == 'error' %}border-red-200 bg-red-50 text-red-800{% elif message.tags == 'success' %}border-emerald-200 bg-emerald-50 text-emerald-800{% else %}border-indigo-200 bg-indigo-50 text-indigo-800{% endif %}">
+          <div class="rounded-lg border px-4 py-3 text-sm font-medium {% if message.tags == 'error' %}border-red-200 dark:border-red-800/70 bg-red-50 dark:bg-red-950/60 text-red-800 dark:text-red-200{% elif message.tags == 'success' %}border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200{% else %}border-indigo-200 dark:border-indigo-800/70 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200{% endif %}">
             {{ message }}
           </div>
         {% endfor %}
@@ -60,15 +88,37 @@
     {% block content %}{% endblock %}
   </main>
 
-  <footer class="border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500">
-    DataForge v1.0 &middot; Synthetic Data Generator for Analytics, SQL, ML &amp; Engineering
+  <footer class="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-4 text-center text-xs text-slate-500 dark:text-slate-400">
+    DataForge v1.1 &middot; Synthetic Data Generator for Analytics, SQL, ML &amp; Engineering
   </footer>
 
   <script>
     const menuBtn = document.getElementById("mobile-menu-btn");
     const mobileMenu = document.getElementById("mobile-menu");
     if (menuBtn && mobileMenu) {
-      menuBtn.addEventListener("click", () => mobileMenu.classList.toggle("hidden"));
+      menuBtn.addEventListener("click", () => {
+        const isHidden = mobileMenu.classList.toggle("hidden");
+        menuBtn.setAttribute("aria-expanded", String(!isHidden));
+      });
+    }
+
+    const themeBtn = document.getElementById("theme-toggle-btn");
+    const themeLabel = document.getElementById("theme-label");
+    function updateThemeLabel() {
+      if (!themeLabel) return;
+      const isDark = document.documentElement.classList.contains("dark");
+      themeLabel.textContent = isDark ? "Light" : "Dark";
+    }
+    updateThemeLabel();
+
+    if (themeBtn) {
+      themeBtn.addEventListener("click", () => {
+        const isDark = document.documentElement.classList.toggle("dark");
+        try {
+          localStorage.setItem("dataforge-theme", isDark ? "dark" : "light");
+        } catch (e) {}
+        updateThemeLabel();
+      });
     }
   </script>
   {% block scripts %}{% endblock %}

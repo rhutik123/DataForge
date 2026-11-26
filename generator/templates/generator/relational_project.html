@@ -5,8 +5,8 @@
 <div class="space-y-6">
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
     <div>
-      <h1 class="text-2xl font-bold text-slate-900">Relational Dataset Project</h1>
-      <p class="mt-1 text-sm text-slate-600">
+      <h1 class="text-2xl font-bold text-slate-900 dark:text-white">Relational Dataset Project</h1>
+      <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
         Generate multiple connected tables with Primary Keys and Foreign Keys (1-to-1, 1-to-Many, Many-to-Many) and export as SQLite, Excel, ZIP CSV, or JSON.
       </p>
     </div>
@@ -24,7 +24,7 @@
     {% csrf_token %}
     <input type="hidden" name="payload_json" id="rel_payload_json" />
 
-    <section class="card p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+    <section class="card p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4">
       <div class="lg:col-span-2">
         <label class="label-text" for="rel_name">Project Name</label>
         <input type="text" id="rel_name" class="input-field" required />
@@ -45,24 +45,23 @@
           {% endfor %}
         </select>
       </div>
-      <div>
-        <label class="label-text" for="rel_seed">Random Seed (optional)</label>
-        <input type="number" id="rel_seed" placeholder="Random" class="input-field" />
+      <div class="md:col-span-2 lg:col-span-2">
+        {% include "generator/_seed_selector.html" with input_id="rel_seed" input_name="rel_seed_ui" select_id="rel_seed_select" seed_value=prefill_seed %}
       </div>
     </section>
 
     <!-- Relationship Summary -->
-    <section class="card p-5 bg-indigo-50/40 border-indigo-100">
-      <h2 class="text-sm font-semibold text-indigo-900">Relationship Summary</h2>
-      <p class="text-xs text-indigo-700 mt-0.5" title="A foreign key connects one table to another, e.g. orders.customer_id references customers.customer_id.">
+    <section class="card p-5 bg-indigo-50/50 dark:bg-indigo-950/30 border-indigo-100 dark:border-indigo-900/60">
+      <h2 class="text-sm font-semibold text-indigo-900 dark:text-indigo-200">Relationship Summary</h2>
+      <p class="text-xs text-indigo-700 dark:text-indigo-300 mt-0.5">
         Foreign keys automatically reference existing primary keys in parent tables.
       </p>
-      <ul id="rel-summary-list" class="mt-2 space-y-1 text-xs text-slate-700"></ul>
+      <ul id="rel-summary-list" class="mt-2 space-y-1 text-xs text-slate-700 dark:text-slate-300"></ul>
     </section>
 
     <!-- Tables List -->
     <div class="flex items-center justify-between">
-      <h2 class="text-lg font-semibold text-slate-900">Tables</h2>
+      <h2 class="text-lg font-semibold text-slate-900 dark:text-white">Tables</h2>
       <button type="button" id="add-table-btn" class="btn-secondary">+ Add Table</button>
     </div>
     <div id="tables-container" class="space-y-4"></div>
@@ -74,9 +73,13 @@
         <input type="number" id="rel_missing" min="0" max="50" step="0.5" value="0" class="input-field !w-32" />
       </div>
       <div>
-        <label class="label-text" for="rel_broken_fk" title="Optional: intentionally generate invalid foreign keys for data-cleaning practice">Broken FK % (Optional)</label>
+        <label class="label-text" for="rel_broken_fk">Broken FK % (Optional)</label>
         <input type="number" id="rel_broken_fk" min="0" max="50" step="0.5" value="0" class="input-field !w-36" />
       </div>
+      <label class="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 pt-4">
+        <input type="checkbox" id="rel_sqlite_skip" class="rounded border-slate-300 dark:border-slate-600" />
+        Export SQLite without PK/FK/NOT NULL constraints (if injecting broken FKs or nulls)
+      </label>
     </section>
 
     <div class="flex justify-end gap-3">
@@ -91,6 +94,7 @@
 <script>
   const COLUMN_TYPES = {{ column_types|safe }};
   let relState = {{ initial_config_json|safe }};
+  const prefillSeed = "{{ prefill_seed|default:''|escapejs }}";
 
   const relName = document.getElementById("rel_name");
   const relFormat = document.getElementById("rel_format");
@@ -103,7 +107,8 @@
     relName.value = relState.dataset_name || "Relational Project";
     relFormat.value = relState.output_format || "sqlite";
     relLocale.value = relState.locale || "en_US";
-    relSeed.value = relState.seed || "";
+    relSeed.value = prefillSeed || relState.seed || "";
+    relSeed.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
   function renderSummary() {
@@ -122,7 +127,7 @@
     const tableNames = relState.tables.map(t => t.name);
     tablesContainer.innerHTML = relState.tables.map((tbl, tIdx) => `
       <div class="card p-5 space-y-4">
-        <div class="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 pb-3">
+        <div class="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
           <div class="flex flex-wrap gap-3">
             <div>
               <label class="label-text">Table Name</label>
@@ -141,7 +146,7 @@
 
         <div class="space-y-2">
           ${tbl.columns.map((col, cIdx) => `
-            <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-center bg-slate-50 rounded-lg p-2.5 border border-slate-200">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-center bg-slate-50 dark:bg-slate-800/50 rounded-lg p-2.5 border border-slate-200 dark:border-slate-700">
               <div class="md:col-span-3">
                 <input type="text" value="${col.name}" data-tidx="${tIdx}" data-cidx="${cIdx}" data-field="name" class="input-field !py-1 rel-col-input" placeholder="Column name" />
               </div>
@@ -163,14 +168,14 @@
                   <input type="text" value="${Array.isArray(col.categories) ? col.categories.join(', ') : (col.categories || 'A, B, C')}" data-tidx="${tIdx}" data-cidx="${cIdx}" data-field="categories" class="input-field !py-1 rel-col-input" placeholder="Comma-separated values" />
                 ` : col.type === "unique_id" ? `
                   <input type="text" value="${col.prefix || 'ID-'}" data-tidx="${tIdx}" data-cidx="${cIdx}" data-field="prefix" class="input-field !py-1 rel-col-input" placeholder="Prefix" />
-                ` : `<span class="text-slate-400">${col.description || ''}</span>`}
+                ` : `<span class="text-slate-400 dark:text-slate-500">${col.description || ''}</span>`}
               </div>
-              <div class="md:col-span-2 flex items-center gap-2 text-xs">
+              <div class="md:col-span-2 flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                 <label class="inline-flex items-center gap-1"><input type="checkbox" data-tidx="${tIdx}" data-cidx="${cIdx}" data-field="is_primary_key" class="rel-col-check" ${col.is_primary_key ? "checked" : ""} /> PK</label>
                 <label class="inline-flex items-center gap-1"><input type="checkbox" data-tidx="${tIdx}" data-cidx="${cIdx}" data-field="unique" class="rel-col-check" ${col.unique ? "checked" : ""} /> Unq</label>
               </div>
               <div class="md:col-span-1 text-right">
-                <button type="button" onclick="removeRelCol(${tIdx}, ${cIdx})" class="text-red-600 hover:text-red-800 text-xs font-semibold">Del</button>
+                <button type="button" onclick="removeRelCol(${tIdx}, ${cIdx})" class="text-red-600 dark:text-red-400 hover:text-red-800 text-xs font-semibold">Del</button>
               </div>
             </div>
           `).join("")}
@@ -267,6 +272,7 @@
     relState.quality = {
       missing_pct: Number(document.getElementById("rel_missing").value || 0),
       broken_fk_pct: Number(document.getElementById("rel_broken_fk").value || 0),
+      sqlite_skip_constraints: document.getElementById("rel_sqlite_skip").checked,
     };
     document.getElementById("rel_payload_json").value = JSON.stringify(relState);
   });

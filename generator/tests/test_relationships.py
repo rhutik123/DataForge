@@ -59,3 +59,23 @@ class RelationshipTests(TestCase):
         for item in table_data["order_items"]:
             self.assertIn(item["order_id"], order_ids)
             self.assertIn(item["product_id"], product_ids)
+
+    def test_disk_backed_fk_lookup_for_uuids_and_csv(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            csv_file = tmp_path / "parents.csv"
+            csv_file.write_text("ext_id,label\nE-10,Alpha\nE-20,Beta\nE-30,Gamma\n", encoding="utf-8")
+
+            fk_prov = ForeignKeyProvider(work_dir=tmp_path)
+            try:
+                count = fk_prov.register_from_csv("parents", "ext_id", csv_file)
+                self.assertEqual(count, 3)
+                rng = random.Random(9)
+                sampled = {fk_prov.sample_fk("parents", "ext_id", rng) for _ in range(30)}
+                self.assertTrue(sampled.issubset({"E-10", "E-20", "E-30"}))
+            finally:
+                fk_prov.close()
+                self.assertFalse((tmp_path / "_fk_lookup.sqlite3").exists())

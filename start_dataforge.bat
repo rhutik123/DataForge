@@ -1,9 +1,16 @@
 @echo off
 title DataForge Launcher
-echo Starting DataForge Web Server and Background Generation Worker...
+cd /d "%~dp0"
 
-start "DataForge Web Server" cmd /k "cd /d %~dp0 && .venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000"
-start "DataForge Generation Worker" cmd /k "cd /d %~dp0 && .venv\Scripts\python.exe manage.py run_generation_worker"
+if not exist ".venv\Scripts\python.exe" (
+    echo First-time setup required. Running setup_dataforge.bat...
+    call setup_dataforge.bat
+    if errorlevel 1 exit /b 1
+)
 
-echo Both processes launched in separate windows.
-echo Open http://127.0.0.1:8000/ in your browser.
+.\.venv\Scripts\python.exe launch_dataforge.py
+if errorlevel 1 (
+    echo.
+    echo DataForge exited with an error.
+    pause
+)

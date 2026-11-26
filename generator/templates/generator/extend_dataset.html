@@ -4,15 +4,15 @@
 {% block content %}
 <div class="space-y-6">
   <div>
-    <h1 class="text-2xl font-bold text-slate-900">Extend an Existing Dataset (CSV)</h1>
-    <p class="mt-1 text-sm text-slate-600">
+    <h1 class="text-2xl font-bold text-slate-900 dark:text-white">Extend an Existing Dataset (CSV)</h1>
+    <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
       Upload an existing CSV (up to {{ max_upload_mb }} MB), inspect its columns and sample rows, confirm the ID column, and generate connected tables referencing those actual IDs.
     </p>
   </div>
 
   <!-- Step 1: Upload CSV -->
   <section class="card p-6">
-    <h2 class="text-base font-semibold text-slate-900 mb-3">1. Upload Existing CSV</h2>
+    <h2 class="text-base font-semibold text-slate-900 dark:text-white mb-3">1. Upload Existing CSV</h2>
     <form method="post" enctype="multipart/form-data" class="flex flex-col sm:flex-row sm:items-end gap-4">
       {% csrf_token %}
       <input type="hidden" name="action" value="upload" />
@@ -29,24 +29,24 @@
     <section class="card p-6 space-y-4">
       <div class="flex items-center justify-between">
         <div>
-          <h2 class="text-base font-semibold text-slate-900">2. Uploaded File Preview: {{ upload_info.original_name }}</h2>
-          <p class="text-xs text-slate-500">{{ upload_info.row_count }} rows &middot; {{ upload_info.headers|length }} columns (preserved unmodified)</p>
+          <h2 class="text-base font-semibold text-slate-900 dark:text-white">2. Uploaded File Preview: {{ upload_info.original_name }}</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">{{ upload_info.row_count }} rows &middot; {{ upload_info.headers|length }} columns (preserved unmodified)</p>
         </div>
       </div>
       <div class="overflow-x-auto">
         <table class="min-w-full text-left text-xs">
           <thead>
-            <tr class="border-b border-slate-200 text-slate-500 uppercase">
+            <tr class="border-b border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 uppercase">
               {% for h in upload_info.headers %}
                 <th class="py-2 pr-4">{{ h }}</th>
               {% endfor %}
             </tr>
           </thead>
-          <tbody class="divide-y divide-slate-100">
+          <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
             {% for row in upload_info.sample_rows %}
               <tr>
                 {% for k, v in row.items %}
-                  <td class="py-2 pr-4 text-slate-700">{{ v }}</td>
+                  <td class="py-2 pr-4 text-slate-700 dark:text-slate-300">{{ v }}</td>
                 {% endfor %}
               </tr>
             {% endfor %}
@@ -57,7 +57,7 @@
 
     <!-- Step 3: Configure Related Table -->
     <section class="card p-6">
-      <h2 class="text-base font-semibold text-slate-900 mb-4">3. Generate Related Table</h2>
+      <h2 class="text-base font-semibold text-slate-900 dark:text-white mb-4">3. Generate Related Table</h2>
       <form method="post" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {% csrf_token %}
         <input type="hidden" name="action" value="generate" />
@@ -98,6 +98,10 @@
               <option value="{{ fmt }}">{{ fmt|upper }}</option>
             {% endfor %}
           </select>
+        </div>
+
+        <div class="md:col-span-2 lg:col-span-2">
+          {% include "generator/_seed_selector.html" with input_id="extend_seed" input_name="seed" select_id="extend_seed_select" seed_value=prefill_seed %}
         </div>
 
         <div class="md:col-span-2 lg:col-span-3 flex justify-end pt-2">

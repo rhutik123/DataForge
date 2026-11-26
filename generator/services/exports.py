@@ -274,16 +274,28 @@ class JsonlExporter(BaseExporter):
 
 
 class SqliteExporter(BaseExporter):
-    def __init__(self, output_dir: Path, base_name: str, tables: list[dict[str, Any]]) -> None:
+    def __init__(
+        self,
+        output_dir: Path,
+        base_name: str,
+        tables: list[dict[str, Any]],
+        skip_constraints: bool = False,
+    ) -> None:
         super().__init__(output_dir, base_name, tables)
+        self.skip_constraints = skip_constraints
         self.output_path = output_dir / f"{base_name}.sqlite3"
         if self.output_path.exists():
             self.output_path.unlink()
         self._conn = sqlite3.connect(self.output_path)
-        self._conn.execute("PRAGMA foreign_keys = ON;")
+        self._conn.execute("PRAGMA foreign_keys = OFF;" if skip_constraints else "PRAGMA foreign_keys = ON;")
         self._conn.execute("PRAGMA journal_mode = WAL;")
         self._insert_sql: str = ""
         self._col_names: list[str] = []
+        if skip_constraints:
+            self.notes.append(
+                "SQLite constraints (PRIMARY KEY, FOREIGN KEY, NOT NULL) were disabled for this export "
+                "due to intentional data-corruption settings."
+            )
 
     def start_table(self, table_cfg: dict[str, Any]) -> None:
         tname = table_cfg["name"]
@@ -296,16 +308,16 @@ class SqliteExporter(BaseExporter):
             self._col_names.append(cname)
             sql_type = _sqlite_col_type(col["type"])
             parts = [f'"{cname}" {sql_type}']
-            if col.get("is_primary_key"):
-                parts.append("PRIMARY KEY")
-            elif col.get("unique"):
-                parts.append("UNIQUE")
-            if not col.get("nullable") and not col.get("is_primary_key"):
-                # Allow NULL if quality missing_pct might inject None
-                pass
+            if not self.skip_constraints:
+                if col.get("is_primary_key"):
+                    parts.append("PRIMARY KEY")
+                elif col.get("unique"):
+                    parts.append("UNIQUE")
+                if not col.get("nullable") and not col.get("is_primary_key"):
+                    parts.append("NOT NULL")
             col_defs.append(" ".join(parts))
 
-            if col["type"] == "foreign_key":
+            if not self.skip_constraints and col["type"] == "foreign_key":
                 fk_defs.append(
                     f'FOREIGN KEY ("{cname}") REFERENCES "{col["ref_table"]}" ("{col["ref_column"]}")'
                 )
@@ -329,19 +341,18 @@ class SqliteExporter(BaseExporter):
                 vals.append(v)
             tuples.append(tuple(vals))
 
-        try:
-            with self._conn:
-                self._conn.executemany(self._insert_sql, tuples)
-        except sqlite3.IntegrityError:
-            # Fallback if quality injection deliberately added duplicate PKs or broken FKs
-            self._conn.execute("PRAGMA foreign_keys = OFF;")
-            insert_or_ignore = self._insert_sql.replace("INSERT INTO", "INSERT OR IGNORE INTO", 1)
-            with self._conn:
-                self._conn.executemany(insert_or_ignore, tuples)
-            self._conn.execute("PRAGMA foreign_keys = ON;")
+        with self._conn:
+            self._conn.executemany(self._insert_sql, tuples)
 
     def close(self) -> Path:
         self._conn.commit()
+        if not self.skip_constraints:
+            fk_issues = self._conn.execute("PRAGMA foreign_key_check;").fetchall()
+            if fk_issues:
+                self._conn.close()
+                raise RuntimeError(
+                    f"SQLite foreign_key_check failed with {len(fk_issues)} violation(s)."
+                )
         self._conn.close()
         return self.output_path
 
@@ -370,7 +381,7 @@ def get_exporter(
     if fmt == "jsonl":
         return JsonlExporter(output_dir, base_name, tables)
     if fmt == "sqlite":
-        return SqliteExporter(output_dir, base_name, tables)
+        return SqliteExporter(output_dir, base_name, tables, **kwargs)
     raise ValueError(f"Unsupported export format: {output_format}")
 
 

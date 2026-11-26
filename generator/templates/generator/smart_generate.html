@@ -4,8 +4,8 @@
 {% block content %}
 <div class="space-y-6">
   <div>
-    <h1 class="text-2xl font-bold text-slate-900">Smart Dataset Generation</h1>
-    <p class="mt-1 text-sm text-slate-600">
+    <h1 class="text-2xl font-bold text-slate-900 dark:text-white">Smart Dataset Generation</h1>
+    <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
       Choose a domain template and specify your exact row and column counts. Preview and edit the suggested schema before generating.
     </p>
   </div>
@@ -69,9 +69,8 @@
         <input type="date" name="end_date" id="end_date" value="{{ form_values.end_date }}" class="input-field" />
       </div>
 
-      <div>
-        <label class="label-text" for="seed">Random Seed (optional)</label>
-        <input type="number" name="seed" id="seed" value="{{ form_values.seed }}" placeholder="Leave blank for random" class="input-field" />
+      <div class="md:col-span-2 lg:col-span-1">
+        {% include "generator/_seed_selector.html" with input_id="seed" input_name="seed" select_id="smart_seed_select" seed_value=form_values.seed %}
       </div>
     </div>
 
@@ -85,21 +84,21 @@
     <section class="card p-6 space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <h2 class="text-lg font-semibold text-slate-900">Planned Schema ({{ preview_schema.tables.0.columns|length }} Columns, {{ preview_schema.tables.0.row_count }} Rows)</h2>
-          <p class="text-xs text-slate-500">You can rename columns or adjust data types below before starting generation.</p>
+          <h2 class="text-lg font-semibold text-slate-900 dark:text-white">Planned Schema ({{ preview_schema.tables.0.columns|length }} Columns, {{ preview_schema.tables.0.row_count }} Rows)</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">You can rename columns or adjust data types below before starting generation.</p>
         </div>
       </div>
 
       <form method="post" id="edited-schema-form">
         {% csrf_token %}
         <input type="hidden" name="action" value="generate_edited" />
-        <input type="hidden" name="seed" value="{{ form_values.seed }}" />
+        <input type="hidden" name="seed" id="edited_seed_input" value="{{ form_values.seed }}" />
         <input type="hidden" name="schema_json" id="schema_json_input" value="{{ preview_schema_json }}" />
 
         <div class="overflow-x-auto">
           <table class="min-w-full text-left text-sm" id="smart-schema-table">
             <thead>
-              <tr class="border-b border-slate-200 text-xs uppercase text-slate-500">
+              <tr class="border-b border-slate-200 dark:border-slate-700 text-xs uppercase text-slate-500 dark:text-slate-400">
                 <th class="py-2 pr-3">#</th>
                 <th class="py-2 pr-3">Column Name</th>
                 <th class="py-2 pr-3">Data Type</th>
@@ -108,7 +107,7 @@
                 <th class="py-2">Description</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-100">
+            <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
               {% for col in preview_schema.tables.0.columns %}
                 <tr data-col-index="{{ forloop.counter0 }}">
                   <td class="py-2 pr-3 text-slate-400">{{ forloop.counter }}</td>
@@ -125,12 +124,12 @@
                     </select>
                   </td>
                   <td class="py-2 pr-3">
-                    <input type="checkbox" class="col-nullable-edit rounded border-slate-300" {% if col.nullable %}checked{% endif %} />
+                    <input type="checkbox" class="col-nullable-edit rounded border-slate-300 dark:border-slate-600" {% if col.nullable %}checked{% endif %} />
                   </td>
                   <td class="py-2 pr-3">
-                    <input type="checkbox" class="col-unique-edit rounded border-slate-300" {% if col.unique %}checked{% endif %} />
+                    <input type="checkbox" class="col-unique-edit rounded border-slate-300 dark:border-slate-600" {% if col.unique %}checked{% endif %} />
                   </td>
-                  <td class="py-2 text-xs text-slate-500">{{ col.description }}</td>
+                  <td class="py-2 text-xs text-slate-500 dark:text-slate-400">{{ col.description }}</td>
                 </tr>
               {% endfor %}
             </tbody>
@@ -151,6 +150,11 @@
   const editedForm = document.getElementById("edited-schema-form");
   if (editedForm) {
     editedForm.addEventListener("submit", () => {
+      const topSeed = document.getElementById("seed");
+      const editedSeed = document.getElementById("edited_seed_input");
+      if (topSeed && editedSeed) {
+        editedSeed.value = topSeed.value.trim();
+      }
       const schemaInput = document.getElementById("schema_json_input");
       const schema = JSON.parse(schemaInput.value);
       const rows = document.querySelectorAll("#smart-schema-table tbody tr");

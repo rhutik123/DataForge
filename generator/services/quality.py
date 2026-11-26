@@ -1,6 +1,6 @@
 """
 Configurable data-quality error injection for data-cleaning practice.
-Operates on batches in-place/streaming without loading full datasets.
+Preserves requested row counts and primary-key uniqueness by default.
 """
 
 import random
@@ -27,12 +27,14 @@ class QualityTracker:
             "settings": {
                 "missing_pct": self.cfg.get("missing_pct", 0.0),
                 "duplicate_pct": self.cfg.get("duplicate_pct", 0.0),
+                "duplicate_mode": self.cfg.get("duplicate_mode", "business"),
                 "outlier_pct": self.cfg.get("outlier_pct", 0.0),
                 "inconsistent_case_pct": self.cfg.get("inconsistent_case_pct", 0.0),
                 "whitespace_pct": self.cfg.get("whitespace_pct", 0.0),
                 "invalid_email_pct": self.cfg.get("invalid_email_pct", 0.0),
                 "broken_fk_pct": self.cfg.get("broken_fk_pct", 0.0),
                 "allow_corrupt_keys": self.cfg.get("allow_corrupt_keys", False),
+                "sqlite_skip_constraints": self.cfg.get("sqlite_skip_constraints", False),
             },
             "applied_counts": dict(self.counts),
         }
@@ -44,13 +46,18 @@ def apply_quality_to_batch(
     quality_cfg: dict[str, Any],
     rng: random.Random,
     tracker: QualityTracker,
+    sqlite_strict: bool = False,
 ) -> list[dict[str, Any]]:
-    """Apply configured data-quality anomalies to a batch of rows."""
+    """
+    Apply configured data-quality anomalies to a batch of rows without
+    increasing the total row count.
+    """
     if not batch or not quality_cfg:
         return batch
 
     missing_pct = float(quality_cfg.get("missing_pct", 0.0) or 0.0)
     duplicate_pct = float(quality_cfg.get("duplicate_pct", 0.0) or 0.0)
+    duplicate_mode = str(quality_cfg.get("duplicate_mode", "business")).lower()
     outlier_pct = float(quality_cfg.get("outlier_pct", 0.0) or 0.0)
     case_pct = float(quality_cfg.get("inconsistent_case_pct", 0.0) or 0.0)
     whitespace_pct = float(quality_cfg.get("whitespace_pct", 0.0) or 0.0)
@@ -80,7 +87,8 @@ def apply_quality_to_batch(
             if val is None:
                 continue
 
-            if missing_pct > 0 and rng.random() * 100.0 < missing_pct:
+            can_be_null = (not sqlite_strict) or bool(col.get("nullable"))
+            if missing_pct > 0 and can_be_null and rng.random() * 100.0 < missing_pct:
                 row[cname] = None
                 tracker.counts["missing_values"] += 1
                 continue
@@ -119,11 +127,27 @@ def apply_quality_to_batch(
                     row[cname] = f"  {row[cname]}  "
                     tracker.counts["unexpected_whitespace"] += 1
 
-    if duplicate_pct > 0 and len(batch) > 0:
-        dup_count = int(round(len(batch) * (duplicate_pct / 100.0)))
+    # Duplicate injection: overwrite existing rows in-place so total row count stays exact
+    if duplicate_pct > 0 and len(batch) > 1:
+        dup_count = min(len(batch) - 1, int(round(len(batch) * (duplicate_pct / 100.0))))
         if dup_count > 0:
-            dups = [dict(batch[rng.randrange(len(batch))]) for _ in range(dup_count)]
-            batch.extend(dups)
-            tracker.counts["duplicate_rows"] += dup_count
+            key_cols = {
+                c["name"]
+                for c in columns
+                if c.get("is_primary_key") or c.get("unique")
+            }
+            target_indices = rng.sample(range(1, len(batch)), dup_count)
+            for tgt_idx in target_indices:
+                src_idx = rng.randrange(0, tgt_idx)
+                src_row = batch[src_idx]
+                tgt_row = batch[tgt_idx]
+                if duplicate_mode in ("exact", "duplicate_pk") and allow_corrupt_keys:
+                    batch[tgt_idx] = dict(src_row)
+                else:
+                    # Business duplicate: copy non-key fields while preserving unique PK
+                    for cname, val in src_row.items():
+                        if cname not in key_cols:
+                            tgt_row[cname] = val
+                tracker.counts["duplicate_rows"] += 1
 
     return batch

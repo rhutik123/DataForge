@@ -273,6 +273,7 @@ def validate_quality_config(quality: Any, valid_columns: set[str]) -> dict[str, 
         return {
             "missing_pct": 0.0,
             "duplicate_pct": 0.0,
+            "duplicate_mode": "business",
             "outlier_pct": 0.0,
             "inconsistent_case_pct": 0.0,
             "whitespace_pct": 0.0,
@@ -280,6 +281,7 @@ def validate_quality_config(quality: Any, valid_columns: set[str]) -> dict[str, 
             "broken_fk_pct": 0.0,
             "target_columns": [],
             "allow_corrupt_keys": False,
+            "sqlite_skip_constraints": False,
         }
     if not isinstance(quality, dict):
         raise SchemaValidationError("Quality configuration must be an object.")
@@ -306,6 +308,11 @@ def validate_quality_config(quality: Any, valid_columns: set[str]) -> dict[str, 
             )
         cleaned[field] = val
 
+    dup_mode = str(quality.get("duplicate_mode", "business")).strip().lower()
+    if dup_mode not in ("business", "exact", "duplicate_pk"):
+        dup_mode = "business"
+    cleaned["duplicate_mode"] = dup_mode
+
     raw_targets = quality.get("target_columns", [])
     if isinstance(raw_targets, str):
         targets = [c.strip() for c in raw_targets.split(",") if c.strip()]
@@ -319,6 +326,7 @@ def validate_quality_config(quality: Any, valid_columns: set[str]) -> dict[str, 
 
     cleaned["target_columns"] = targets
     cleaned["allow_corrupt_keys"] = bool(quality.get("allow_corrupt_keys", False))
+    cleaned["sqlite_skip_constraints"] = bool(quality.get("sqlite_skip_constraints", False))
     return cleaned
 
 
@@ -452,6 +460,26 @@ def validate_configuration(config: dict[str, Any]) -> dict[str, Any]:
 
     ordered_tables = topological_sort_tables(cleaned_tables)
     quality = validate_quality_config(config.get("quality"), all_column_names)
+
+    if output_format == "sqlite" and not quality.get("sqlite_skip_constraints", False):
+        if quality.get("broken_fk_pct", 0) > 0 or quality.get("allow_corrupt_keys") or (
+            quality.get("duplicate_pct", 0) > 0 and quality.get("duplicate_mode") in ("exact", "duplicate_pk")
+        ):
+            raise SchemaValidationError(
+                "Intentional key or foreign-key corruption conflicts with SQLite PRIMARY KEY / FOREIGN KEY "
+                "constraints. Either enable 'Export SQLite without constraints' or choose CSV/JSON export."
+            )
+        if quality.get("missing_pct", 0) > 0:
+            has_nullable = any(
+                col.get("nullable") and not col.get("is_primary_key")
+                for t in ordered_tables
+                for col in t["columns"]
+            )
+            if not has_nullable:
+                raise SchemaValidationError(
+                    "SQLite NOT NULL columns cannot receive missing values unless at least one column is "
+                    "marked Nullable, 'Export SQLite without constraints' is enabled, or you export to CSV/JSON."
+                )
 
     raw_seed = config.get("seed")
     seed: int | None = None

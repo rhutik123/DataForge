@@ -1,0 +1,149 @@
+{% extends "generator/base.html" %}
+{% block title %}Seed Library — DataForge{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-900 dark:text-white">Seed Library</h1>
+      <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
+        Save named random seeds in SQLite so you can reproduce datasets anytime across sessions.
+      </p>
+    </div>
+
+    <form method="get" class="flex gap-2">
+      <input type="text" name="q" value="{{ query }}" placeholder="Search seeds..." class="input-field !w-56" />
+      <button type="submit" class="btn-secondary">Search</button>
+      {% if query %}
+        <a href="{% url 'generator:seed_library' %}" class="btn-secondary">Clear</a>
+      {% endif %}
+    </form>
+  </div>
+
+  <!-- Info Banner -->
+  <section class="rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/70 dark:bg-indigo-950/40 p-4 text-xs text-indigo-900 dark:text-indigo-200">
+    <strong>About Reproducibility:</strong> Using the same seed with the exact same schema, configuration, and compatible DataForge generator version reproduces the same dataset. Changing the schema or using a saved seed on a different project generates data matching the new schema.
+  </section>
+
+  <!-- Save New Seed Form -->
+  <section class="card p-6">
+    <h2 class="text-base font-semibold text-slate-900 dark:text-white mb-4">Save a New Seed</h2>
+    <form method="post" action="{% url 'generator:seed_create' %}" class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+      {% csrf_token %}
+      <div>
+        <label class="label-text" for="seed_name">Seed Name</label>
+        <input type="text" name="name" id="seed_name" required placeholder="e.g. Student Practice" class="input-field" />
+      </div>
+      <div>
+        <label class="label-text" for="seed_value">Seed Value (Integer)</label>
+        <input type="number" name="seed_value" id="seed_value" required placeholder="e.g. 8452197" class="input-field" />
+      </div>
+      <div>
+        <label class="label-text" for="seed_desc">Description (Optional)</label>
+        <input type="text" name="description" id="seed_desc" placeholder="e.g. Education dataset" class="input-field" />
+      </div>
+      <div>
+        <button type="submit" class="btn-primary w-full">Save Seed</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Saved Seeds Table -->
+  <section class="card p-6">
+    <h2 class="text-base font-semibold text-slate-900 dark:text-white mb-4">Saved Seeds ({{ seeds|length }})</h2>
+    {% if seeds %}
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-left text-sm">
+          <thead>
+            <tr class="border-b border-slate-200 dark:border-slate-700 text-xs uppercase text-slate-500 dark:text-slate-400">
+              <th class="py-2.5 pr-4">Name</th>
+              <th class="py-2.5 pr-4">Seed</th>
+              <th class="py-2.5 pr-4">Description</th>
+              <th class="py-2.5 pr-4">Source Dataset</th>
+              <th class="py-2.5 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+            {% for s in seeds %}
+              <tr>
+                <td class="py-3 pr-4 font-medium text-slate-900 dark:text-slate-100">{{ s.name }}</td>
+                <td class="py-3 pr-4 font-mono text-xs text-indigo-700 dark:text-indigo-300">{{ s.seed_value }}</td>
+                <td class="py-3 pr-4 text-slate-600 dark:text-slate-400">{{ s.description|default:"—" }}</td>
+                <td class="py-3 pr-4 text-slate-500 dark:text-slate-400 text-xs">{{ s.source_dataset_name|default:"Manual" }}</td>
+                <td class="py-3 text-right">
+                  <div class="inline-flex flex-wrap justify-end gap-1.5">
+                    <a href="{% url 'generator:smart_generate' %}?seed={{ s.seed_value }}" class="btn-primary !py-1 !px-2.5 text-xs">Use</a>
+                    <button type="button" onclick="copySeed('{{ s.seed_value }}', this)" class="btn-secondary !py-1 !px-2.5 text-xs">Copy</button>
+                    <button type="button" onclick="openEditModal('{{ s.id }}', '{{ s.name|escapejs }}', '{{ s.seed_value }}', '{{ s.description|escapejs }}')" class="btn-secondary !py-1 !px-2.5 text-xs">Edit</button>
+                    <form method="post" action="{% url 'generator:seed_delete' s.id %}" class="inline" onsubmit="return confirm('Delete saved seed {{ s.name|escapejs }} ({{ s.seed_value }})?');">
+                      {% csrf_token %}
+                      <button type="submit" class="btn-danger !py-1 !px-2.5 text-xs">Delete</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="text-sm text-slate-500 dark:text-slate-400 py-8 text-center">
+        No saved seeds yet. Save a seed above or click <strong>Save Seed to Library</strong> from any completed job.
+      </p>
+    {% endif %}
+  </section>
+</div>
+
+<!-- Edit Seed Modal -->
+<div id="edit-seed-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+  <div class="card w-full max-w-md p-6 space-y-4">
+    <h3 class="text-lg font-semibold text-slate-900 dark:text-white">Edit Saved Seed</h3>
+    <form method="post" id="edit-seed-form" class="space-y-4">
+      {% csrf_token %}
+      <div>
+        <label class="label-text" for="edit_name">Seed Name</label>
+        <input type="text" name="name" id="edit_name" required class="input-field" />
+      </div>
+      <div>
+        <label class="label-text" for="edit_value">Seed Value</label>
+        <input type="number" name="seed_value" id="edit_value" required class="input-field" />
+      </div>
+      <div>
+        <label class="label-text" for="edit_desc">Description</label>
+        <textarea name="description" id="edit_desc" rows="2" class="input-field"></textarea>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeEditModal()" class="btn-secondary">Cancel</button>
+        <button type="submit" class="btn-primary">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function copySeed(val, btn) {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(val).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = orig; }, 1200);
+      });
+    }
+  }
+
+  function openEditModal(id, name, val, desc) {
+    const modal = document.getElementById("edit-seed-modal");
+    document.getElementById("edit-seed-form").action = `/seeds/${id}/edit/`;
+    document.getElementById("edit_name").value = name;
+    document.getElementById("edit_value").value = val;
+    document.getElementById("edit_desc").value = desc;
+    modal.classList.remove("hidden");
+  }
+
+  function closeEditModal() {
+    document.getElementById("edit-seed-modal").classList.add("hidden");
+  }
+</script>
+{% endblock %}
